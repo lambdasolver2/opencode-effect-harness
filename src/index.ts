@@ -11,9 +11,10 @@
  *    actual projection; findings are appended to the completed Tool.Result
  *  - verification: peek -> verify -> persist(durable) -> drain-on-success;
  *    a failed run RETAINS the change ledger for retry
- *  - gate/header honor BOTH static config AND persisted per-project mode
+ *  - gate/header honor BOTH static config AND persisted per-directory mode (nearest ancestor wins);
+ *    a disabled harness blocks nothing, fail-closed paths included
  */
-import { Clock, Effect, FileSystem, Layer, Option, Path, Ref, Result, Schema } from 'effect';
+import { Clock, Data, Effect, FileSystem, Layer, Option, Path, Ref, Result, Schema } from 'effect';
 import { FetchHttpClient } from 'effect/http';
 import { OtlpLogger, OtlpSerialization, OtlpTracer } from 'effect/observability';
 import { Plugin } from '@opencode/plugin/effect';
@@ -66,7 +67,9 @@ import { decode, defaults as defaultOptions } from './Options.ts';
 import { ExecNode } from './Exec.ts';
 import { Sessions } from './session/Session.ts';
 import { Origins } from './session/Origin.ts';
-import { ModeState } from './mode/State.ts';
+import { ModePersistenceError, ModeState } from './mode/State.ts';
+import { HarnessModeRpc } from './mode/Rpc.ts';
+import type { ModeStatus } from './mode/View.ts';
 import { ChangeLedger, Ledger, PendingReads, type HostStorage } from './Ledger.ts';
 import * as Events from './Events.ts';
 import { LiveTraceSink } from './Events.ts';
@@ -91,6 +94,31 @@ interface SessionLocation {
 	readonly directory: string;
 	readonly projectKey: string;
 }
+
+/**
+ * Whether harness enforcement applies to one tool call, decided disabled-first
+ * by `enforcementFor` in the composition root:
+ *  - Off     — disabled by the plugin option, the agent opt-out, or the
+ *              per-directory mode. No hook may block or fail.
+ *  - Unknown — enabled by configuration, but the per-directory mode cannot be
+ *              read (session location unresolvable, or mode storage broken).
+ *  - On      — enabled; `location` scopes the per-directory state.
+ */
+type Enforcement = Data.TaggedEnum<{
+	Off: Record<never, never>;
+	Unknown: Record<never, never>;
+	On: { readonly location: SessionLocation };
+}>;
+const Enforcement = Data.taggedEnum<Enforcement>();
+
+/** HarnessModeRpc request body (`status` ignores `enabled`). */
+class ModeRequest extends Schema.Class<ModeRequest>('HarnessModeRequest')({
+	directory: Schema.NonEmptyString,
+	enabled: Schema.optionalKey(Schema.Boolean)
+}) {}
+
+/** Tool calls that load a skill: `read` of a bundled SKILL.md, or the host `skill` tool. */
+const SKILL_CREDIT_TOOLS: ReadonlyArray<string> = ['read', 'skill'];
 
 /** Narrow destructive-shell signatures blocked pre-write for strict agents:
  *  fork bombs, mkfs/dd, hard git resets/cleans, chmod -R 777, relative-path
@@ -247,6 +275,33 @@ export default Plugin.define({
 			const pending = PendingReads.make();
 			const changes = ChangeLedger.make();
 			const traceSink = LiveTraceSink.make();
+
+			// ---- per-directory harness mode: one writer for the tool AND the TUI ----
+			// `harness_toggle` and the TUI command (via HarnessModeRpc) both go
+			// through `setMode`, so they share storage, key and lookup, and every
+			// change is announced to TUIs on the `changed` RPC event.
+			const modeChanged = yield* Ref.make<(status: ModeStatus) => Effect.Effect<void>>(
+				() => Effect.void
+			);
+			const modeStatusOf = (directory: string): Effect.Effect<ModeStatus> =>
+				Effect.map(mode.resolve(directory), (resolution) => ({
+					directory,
+					enabled: resolution.enabled,
+					...(Option.isSome(resolution.source) ? { source: resolution.source.value } : {})
+				}));
+			/** Store `desired` for `directory` (omitted → flip the effective state). */
+			const setMode = (
+				directory: string,
+				desired: boolean | undefined
+			): Effect.Effect<ModeStatus, ModePersistenceError> =>
+				Effect.gen(function* () {
+					const current = yield* mode.enabled(directory);
+					yield* mode.set({ directory, enabled: desired ?? !current });
+					const status = yield* modeStatusOf(directory);
+					const announce = yield* Ref.get(modeChanged);
+					yield* announce(status).pipe(Effect.catchCause(() => Effect.void));
+					return status;
+				});
 
 			// ---- kernel projection service ----
 			const projectionLayer = Projection.layer.pipe(Layer.provide(platform));
@@ -771,7 +826,7 @@ let stageFailed: string | undefined;
 
 				tools.add({
 					name: 'harness_toggle',
-					description: 'Call only on explicit user request to enable/disable harness enforcement. Toggle harness mode (per-project, persisted; telemetry keeps running). Never call autonomously.',
+					description: 'Call only on explicit user request to enable/disable harness enforcement. Toggle harness mode for the session directory and its subdirectories (persisted; the nearest directory with a setting wins; telemetry keeps running). Never call autonomously.',
 					input: {
 						type: 'object',
 						properties: { enabled: { type: 'boolean' } },
@@ -786,17 +841,16 @@ let stageFailed: string | undefined;
 							if (location === undefined) {
 								return yield* Effect.fail(new Tool.Error({ message: 'cannot resolve session location' }));
 							}
-							const parsed = (typeof rawInput === 'object' && rawInput !== null ? rawInput : {}) as {
-								enabled?: boolean;
-							};
-							const current = yield* mode.enabled(location.projectKey);
-							const desired = parsed.enabled ?? !current;
-							const saved = yield* mode.set({ projectKey: location.projectKey, enabled: desired }).pipe(
+							const requested = property(rawInput, 'enabled');
+							const saved = yield* setMode(
+								location.directory,
+								typeof requested === 'boolean' ? requested : undefined
+							).pipe(
 								Effect.mapError((e) =>
 									new Tool.Error({ message: `mode persistence failed: ${e.reason}` })
 								)
 							);
-							const body = `harness mode ${saved ? 'enabled' : 'disabled'}`;
+							const body = `harness mode ${saved.enabled ? 'enabled' : 'disabled'} for ${saved.directory} (covers subdirectories)`;
 							return {
 								output: body,
 								content: body
@@ -1052,6 +1106,53 @@ let stageFailed: string | undefined;
 				});
 			});
 
+			// ---- HarnessModeRpc: how the TUI reads and toggles the mode ----
+			// Same `modeStatusOf` / `setMode` as `harness_toggle`. Registration is
+			// suspended and guarded: a host without the RPC domain loses the TUI
+			// toggle, never the plugin.
+			const decodeModeRequest = Schema.decodeUnknownEffect(ModeRequest);
+			yield* Effect.suspend(() =>
+				ctx.rpc.register(HarnessModeRpc, {
+					status: (input, call) =>
+						decodeModeRequest(input).pipe(
+							Effect.mapError(() =>
+								call.error('invalid_request', 'expected { directory: string }', {
+									reason: 'invalid input'
+								})
+							),
+							Effect.flatMap((request) => modeStatusOf(request.directory))
+						),
+					toggle: (input, call) =>
+						decodeModeRequest(input).pipe(
+							Effect.mapError(() =>
+								call.error('invalid_request', 'expected { directory: string, enabled?: boolean }', {
+									reason: 'invalid input'
+								})
+							),
+							Effect.flatMap((request) =>
+								setMode(request.directory, request.enabled).pipe(
+									Effect.mapError((e) =>
+										call.error('persistence_failed', `mode persistence failed: ${e.reason}`, {
+											reason: e.reason
+										})
+									)
+								)
+							)
+						)
+				})
+			).pipe(
+				Effect.flatMap((registration) =>
+					Ref.set(modeChanged, (status) =>
+						registration.events.emit('changed', { ...status }).pipe(Effect.ignore)
+					)
+				),
+				Effect.catchCause((cause) =>
+					Effect.sync(() => {
+						console.error('[opencode-effect-harness] mode RPC unavailable:', String(cause));
+					})
+				)
+			);
+
 			// ---- hooks ----
 			const denyInternalMutation = (toolName: string, sessionId: string) =>
 				Effect.gen(function* () {
@@ -1068,7 +1169,7 @@ let stageFailed: string | undefined;
 				Effect.gen(function* () {
 					if (!config.harness.enabled) return false;
 					if (location === undefined) return true;
-					return yield* mode.enabled(location.projectKey);
+					return yield* mode.enabled(location.directory);
 				});
 
 			const pendingCountFor = (
@@ -1105,41 +1206,96 @@ let stageFailed: string | undefined;
 						)
 				});
 
+			const isStrict = (agent: string): boolean =>
+				config.harness.strictAgents.includes(agent);
+
+			/** Plugin option + agent opt-out — decided without any I/O. */
+			const configuredFor = (agent: string): Effect.Effect<boolean> =>
+				Effect.map(
+					Ref.get(disabledAgents),
+					(disabled) =>
+						config.harness.enabled && !AgentPolicy.isDisabled(disabled, agent)
+				);
+
+			/** Session location; a lookup failure OR defect means "unresolvable". */
+			const locate = (sessionId: string): Effect.Effect<SessionLocation | undefined> =>
+				sessions.resolve(sessionId).pipe(
+					Effect.catchCause(() => Effect.succeed(undefined))
+				);
+
+			/**
+			 * Disabled-first enforcement decision for one tool call:
+			 *  1. plugin option `harness.enabled: false`      → Off, nothing resolved
+			 *  2. agent opted out (`request.body` key = false) → Off, nothing resolved
+			 *  3. session location unresolvable                → Unknown
+			 *  4. per-directory mode (`harness_toggle`, TUI)  → false: Off · true: On ·
+			 *                                                    unreadable: Unknown
+			 * Unknown keeps the fail-closed policy, because configuration says the
+			 * harness is enabled and the per-directory override cannot be read.
+			 */
+			const enforcementFor = (
+				agent: string,
+				sessionId: string
+			): Effect.Effect<Enforcement> =>
+				Effect.gen(function* () {
+					if (!(yield* configuredFor(agent))) return Enforcement.Off();
+					const location = yield* locate(sessionId);
+					if (location === undefined) return Enforcement.Unknown();
+					const projectEnabled = yield* mode.enabled(location.directory).pipe(
+						Effect.map(Option.some),
+						Effect.catchCause(() => Effect.succeed(Option.none<boolean>()))
+					);
+					if (Option.isNone(projectEnabled)) return Enforcement.Unknown();
+					return projectEnabled.value
+						? Enforcement.On({ location })
+						: Enforcement.Off();
+				});
+
+			/** Skill a credited call loads: the `skill` tool's id, or a bundled SKILL.md read. */
+			const skillOfCall = (tool: string, input: unknown): Effect.Effect<string | undefined> => {
+				if (tool === 'skill') {
+					const id = property(input, 'id') ?? property(input, 'name');
+					return Effect.succeed(typeof id === 'string' ? id : undefined);
+				}
+				const path = property(input, 'path') ?? property(input, 'filePath');
+				return typeof path === 'string'
+					? matchSkill(path, assetsRoot).pipe(Effect.orElseSucceed(() => undefined))
+					: Effect.succeed(undefined);
+			};
+
+			/**
+			 * Gate rule for a call whose enforcement is On (decided by the caller,
+			 * before this runs). Only rule evaluation sits under the fail-closed
+			 * catch, so a disabled harness can never reach it.
+			 */
 			const evaluateGate = (input: {
 				readonly agent: string;
 				readonly sessionId: string;
 				readonly location: SessionLocation;
 				readonly writeIntent: IntentValue;
 			}): Effect.Effect<ReadonlyArray<DecisionValue>> =>
-				Effect.gen(function* () {
-					if (AgentPolicy.isDisabled(yield* Ref.get(disabledAgents), input.agent)) {
-						return [];
-					}
-					const enabled = yield* effectiveEnabled(input.location);
-					if (!enabled) return [];
-					const strict = config.harness.strictAgents.includes(input.agent);
-					if (!strict) return [];
-					return yield* makeGateRule(input.location).evaluate({
+				!isStrict(input.agent)
+					? Effect.succeed([])
+					: makeGateRule(input.location).evaluate({
 						activeBranch: { entries: [] },
 						cwd: input.location.directory,
 						agent: input.agent,
 						sessionId: input.sessionId,
 						writeIntent: input.writeIntent
-					} as never);
-				}).pipe(
-					// Infrastructure failure must respect fail-closed policy (AUDIT-041)
-					// instead of collapsing into "allowed".
-					Effect.catchCause(() =>
-						config.harness.failClosedForGate
-							? Effect.succeed([
-									new Decision.BlockToolCall({
-										reason:
-											'harness gate: evaluation failed (fail-closed). Retry; if persistent, disable harness mode for this project.'
-									})
-								])
-							: Effect.succeed([] as ReadonlyArray<DecisionValue>)
-					)
-				);
+					} as never).pipe(
+						// Infrastructure failure must respect fail-closed policy (AUDIT-041)
+						// instead of collapsing into "allowed".
+						Effect.catchCause(() =>
+							config.harness.failClosedForGate
+								? Effect.succeed([
+										new Decision.BlockToolCall({
+											reason:
+												'harness gate: evaluation failed (fail-closed). Retry; if persistent, disable harness mode for this project.'
+										})
+									])
+								: Effect.succeed([] as ReadonlyArray<DecisionValue>)
+						)
+					);
 
 			const headerRule = HeaderRule.rule({
 				header: guidanceHeader(assetsRoot),
@@ -1162,7 +1318,16 @@ let stageFailed: string | undefined;
 			yield* ctx.tool.hook('execute.before', (event) =>
 				Effect.gen(function* () {
 					const sessionId = String(event.sessionID);
+					const agent = String(event.agent);
+					// Security boundary for the plugin's OWN read-only child sessions
+					// (critic / verifier / compound workers). It never matches a user
+					// session, so it is not part of the disable policy below.
 					yield* denyInternalMutation(event.tool, sessionId);
+
+					// Disabled-first: the plugin option or the agent opt-out turns the
+					// harness off before any location lookup — nothing below runs, so no
+					// path (fail-closed ones included) can block.
+					if (!(yield* configuredFor(agent))) return;
 
 					// Shell tools: narrow DESTRUCTIVE signatures blocked pre-write for
 					// strict agents; other shell writes stay post-write-monitored
@@ -1174,74 +1339,62 @@ let stageFailed: string | undefined;
 								''
 						);
 						const hit = DESTRUCTIVE_SHELL_RE.exec(commandText);
-						if (hit !== null) {
-							const loc = yield* sessions.resolve(sessionId).pipe(
-								Effect.orElseSucceed(() => undefined)
-							);
-							const enabled = yield* effectiveEnabled(loc);
-							if (
-								enabled &&
-								config.harness.strictAgents.includes(String(event.agent))
-							) {
-								return yield* Effect.fail(
-									new Tool.Error({
-										message: `harness: destructive shell command blocked for strict agent: ${hit[0].trim()}`
-									})
-								);
-							}
-						}
-						return;
+						if (hit === null || !isStrict(agent)) return;
+						// Unknown (unresolvable location) still blocks: enabled by config.
+						const enforcement = yield* enforcementFor(agent, sessionId);
+						if (Enforcement.$is('Off')(enforcement)) return;
+						return yield* Effect.fail(
+							new Tool.Error({
+								message: `harness: destructive shell command blocked for strict agent: ${hit[0].trim()}`
+							})
+						);
 					}
 
-					if (event.tool === 'read') {
-						const path = property(event.input, 'path');
-						if (typeof path === 'string') {
-							const location = yield* sessions.resolve(sessionId).pipe(
-								Effect.orElseSucceed(() => undefined)
-							);
-							const matched =
-								location === undefined
-									? undefined
-									: yield* matchSkill(path, assetsRoot).pipe(Effect.orElseSucceed(() => undefined));
-							if (location !== undefined && matched !== undefined) {
-								yield* pending.remember({
-									projectKey: location.projectKey,
-									sessionID: sessionId,
-									callId: String(event.id),
-									skill: matched
-								});
-							}
-						}
+					// Skill crediting is telemetry: it runs while the per-directory mode is
+					// off, and it can never fail the tool call.
+					if (SKILL_CREDIT_TOOLS.includes(event.tool)) {
+						yield* Effect.gen(function* () {
+							const location = yield* locate(sessionId);
+							if (location === undefined) return;
+							const skill = yield* skillOfCall(event.tool, event.input);
+							if (skill === undefined) return;
+							yield* pending.remember({
+								projectKey: location.projectKey,
+								sessionID: sessionId,
+								callId: String(event.id),
+								skill
+							});
+						}).pipe(Effect.catchCause(() => Effect.void));
 						return;
 					}
 
 					if (!MUTATING_TOOLS.includes(event.tool)) return;
 
-					const location = yield* sessions.resolve(sessionId).pipe(
-						Effect.orElseSucceed(() => undefined)
-					);
-					if (location === undefined) {
-						if (config.harness.failClosedForGate) {
+					const enforcement = yield* enforcementFor(agent, sessionId);
+					if (Enforcement.$is('Off')(enforcement)) return;
+					if (Enforcement.$is('Unknown')(enforcement)) {
+						if (isStrict(agent) && config.harness.failClosedForGate) {
 							return yield* Effect.fail(
 								new Tool.Error({
-									message: 'harness gate: cannot resolve session location (fail-closed)'
+									message:
+										'harness gate: cannot resolve session location or project mode (fail-closed). ' +
+										'To turn the harness off without a location, set the plugin option harness.enabled to false.'
 								})
 							);
 						}
 						return;
 					}
+					const location = enforcement.location;
 
 					const patchTool = event.tool === 'apply_patch' || event.tool === 'patch';
 					const patchText = String(
 						property(event.input, 'patchText') ?? property(event.input, 'patch') ?? ''
 					);
 					const affected = extractAffectedPaths(event.tool, event.input);
-					const enabledForPatch = yield* effectiveEnabled(location);
 					if (
 						patchTool &&
 						(affected.length === 0 || patchText.length === 0) &&
-						config.harness.strictAgents.includes(String(event.agent)) &&
-						enabledForPatch
+						isStrict(agent)
 					) {
 						return yield* Effect.fail(
 							new Tool.Error({
@@ -1267,7 +1420,7 @@ let stageFailed: string | undefined;
 						(intent) =>
 							Effect.gen(function* () {
 								const decisions = yield* evaluateGate({
-									agent: String(event.agent),
+									agent,
 									sessionId,
 									location,
 									writeIntent: intent
@@ -1349,15 +1502,15 @@ let stageFailed: string | undefined;
 					const snapshot = pendingSnapshots.get(snapshotKey(sessionId, callId));
 					pendingSnapshots.delete(snapshotKey(sessionId, callId));
 
-					// Opted-out agents: state was cleaned above, no further processing.
-					if (AgentPolicy.isDisabled(yield* Ref.get(disabledAgents), event.agent)) {
-						return;
-					}
+					// Plugin option off or agent opted out: state was cleaned above, no
+					// further processing and no location lookup.
+					if (!(yield* configuredFor(String(event.agent)))) return;
 
-					if (event.tool === 'read') {
-						const location = yield* sessions.resolve(sessionId).pipe(
-							Effect.orElseSucceed(() => undefined)
-						);
+					// Skill crediting (`read` of a bundled SKILL.md, or the `skill` tool):
+					// the pending entry from execute.before becomes a confirmed load only
+					// when the call completed. Runs while the per-directory mode is off.
+					if (SKILL_CREDIT_TOOLS.includes(event.tool)) {
+						const location = yield* locate(sessionId);
 						if (location === undefined) return;
 						const taken = yield* pending.take({
 							projectKey: location.projectKey,
@@ -1377,9 +1530,7 @@ let stageFailed: string | undefined;
 					if (!MUTATING_TOOLS.includes(event.tool)) return;
 					if (event.status !== 'completed') return;
 
-					const location = yield* sessions.resolve(sessionId).pipe(
-						Effect.orElseSucceed(() => undefined)
-					);
+					const location = yield* locate(sessionId);
 					if (location === undefined) return;
 
 					// Persisted toggle disables post-write monitoring too (AUDIT-041).
@@ -1486,9 +1637,9 @@ let stageFailed: string | undefined;
 						sessionContext.system.push({ type: 'text', text: blueprintPrompt });
 					}
 
-					const location = yield* sessions.resolve(sessionId).pipe(
-						Effect.orElseSucceed(() => undefined)
-					);
+					// Plugin option off: no location lookup at all.
+					if (!config.harness.enabled) return;
+					const location = yield* locate(sessionId);
 					const enabledNow = yield* effectiveEnabled(location);
 					if (!enabledNow) return;
 					// Opted-out agents: keep tool/origin restrictions (security), skip

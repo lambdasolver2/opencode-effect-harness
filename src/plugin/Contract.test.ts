@@ -9,6 +9,7 @@ describe('OpenCode plugin contract', () => {
     const toolHooks: Array<string> = []
     const sessionHooks: Array<string> = []
     const registeredSkills: Array<unknown> = []
+    const rpcIds: Array<string> = []
     const tools = {
       add: (tool: { name: string }) => toolNames.push(tool.name)
     }
@@ -44,6 +45,12 @@ describe('OpenCode plugin contract', () => {
           return Effect.succeed(undefined)
         }
       },
+      rpc: {
+        register: (definition: { id: string }) => {
+          rpcIds.push(definition.id)
+          return Effect.succeed({ events: { emit: () => Effect.void } })
+        }
+      },
       event: { subscribe: () => Stream.empty },
       agent: {
         transform: (f: (draft: { list: () => ReadonlyArray<unknown> }) => void) => {
@@ -69,5 +76,6 @@ describe('OpenCode plugin contract', () => {
     expect(registeredSkills.length).toBeGreaterThan(0)
     expect(toolHooks).toEqual(['execute.before', 'execute.after'])
     expect(sessionHooks).toEqual(['context'])
+    expect(rpcIds).toEqual(['opencode.effect-harness.mode'])
   })
 })

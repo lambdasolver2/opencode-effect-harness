@@ -5,8 +5,9 @@ export const PATTERNS_DIR = 'patterns';
 export const SKILLS_DIR = 'skills';
 export const GUIDANCE_DIR = 'guidance';
 
-/** Matches content containing Effect code (the word `Effect` or effect imports). */
-export const EFFECT_CODE_RE = /\bEffect\b|from\s+['"]effect(?:\/[^'"]*)?['"]/;
+// Effect-code detection lives in `EffectCode.ts` (`isEffectSourcePath`,
+// `containsEffectCode`). The former `EFFECT_CODE_RE` matched the bare word
+// `Effect` in any file, which gated markdown prose.
 
 /** Minimum distinct effect-* skills required before writing Effect code.
  * Upstream source pins 4 while its README says 5; the executable constant is

@@ -128,6 +128,6 @@ Spawns a **read-only** `explore` worker (`src/Options.ts:152` `critic.workerAgen
 | Tool | Purpose | Auto? | Must-read output |
 |---|---|---|---|
 | `harness_skill_stats` | `loaded effect-* skills` for session | — | `src/index.ts:738` |
-| `harness_toggle` | enable/disable harness per-project | — | `src/index.ts:761` |
+| `harness_toggle` | enable/disable harness for a directory subtree (nearest setting wins; TUI "Toggle Harness" uses the same RPC-backed mode) | — | `src/index.ts:761` |
 | `effect_harness_verify` | deterministic checks+patterns+skills | only if `verify.trigger:"auto"` `src/index.ts:1533` | `.effect-harness/reports/` |
 | `effect_harness_critic` | adversary reasoning audit | only on explicit checkpoint/cadence | `.effect-harness/critic-reports/` |

@@ -80,7 +80,7 @@ npm trust github @lambda-solver/opencode-effect-harness --file release.yml --rep
 | `effect_harness_critic` | Independent read-only reasoning audit |
 | `effect_harness_compound` | Benchmark store ops (spec 06): tasks, model profiles, benchmark jobs with scored trials + leading solution. mine-evolve: honest REM-4 error |
 | `harness_skill_stats` | Show loaded effect-* skills for this session |
-| `harness_toggle` | Toggle harness mode per-project |
+| `harness_toggle` | Toggle harness mode for the session directory and its subdirectories (nearest setting wins; also the TUI "Toggle Harness" command) |
 
 ## Enforcement hooks
 

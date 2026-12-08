@@ -13,15 +13,17 @@ var __export = (target, all) => {
       set: __exportSetter.bind(all, name)
     });
 };
-var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
-var __require = import.meta.require;
-
-// packages/harness-kit/src/Constants.ts
-var SKIPPED_FILES, EFFECT_CODE_RE;
-var init_Constants = __esm(() => {
-  SKIPPED_FILES = ["CLAUDE", "AGENTS", "GEMINI", "README"];
-  EFFECT_CODE_RE = /\bEffect\b|from\s+['"]effect(?:\/[^'"]*)?['"]/;
-});
+var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn(fn = 0);
+    } catch (e) {
+      err = [e];
+    }
+  if (err)
+    throw err[0];
+  return res;
+};
 
 // packages/harness-kit/src/rule/Definition.ts
 import { Schema as Schema6 } from "effect";
@@ -116,6 +118,12 @@ var init_Pattern = __esm(() => {
     };
     Pattern.matchesToolName = (pattern, toolName) => new RegExp(pattern.toolRegex).test(toolName);
   })(Pattern ||= {});
+});
+
+// packages/harness-kit/src/Constants.ts
+var SKIPPED_FILES;
+var init_Constants = __esm(() => {
+  SKIPPED_FILES = ["CLAUDE", "AGENTS", "GEMINI", "README"];
 });
 
 // packages/harness-kit/src/Catalog.ts
@@ -318,12 +326,12 @@ var init_Catalog = __esm(() => {
   };
   regexOption2 = Option7.liftThrowable((pattern) => new RegExp(pattern));
   patternOrder = Order2.mapInput(Order2.String, (pattern) => pattern.sourcePath);
-  ((Catalog) => {
+  ((Catalog2) => {
 
     class Service extends Context3.Service()("opencode-effect-harness/enforcement/PatternCatalog") {
     }
-    Catalog.Service = Service;
-    Catalog.layer = (patternsDir) => Layer3.effect(Service, Effect7.gen(function* () {
+    Catalog2.Service = Service;
+    Catalog2.layer = (patternsDir) => Layer3.effect(Service, Effect7.gen(function* () {
       const patterns = yield* loadPatterns(patternsDir);
       return Service.of({
         getPatterns: Effect7.succeed(patterns),
@@ -388,10 +396,10 @@ var WINDOWS_ABSOLUTE, isAbsoluteish = (value) => value.startsWith("/") || WINDOW
     return;
   const prefix = `/${rootSegments.join("/")}`;
   if (isAbsoluteish(target)) {
-    const segments2 = normalizeSegments(target.replace(/\\/g, "/"));
-    if (segments2 === undefined)
+    const segments = normalizeSegments(target.replace(/\\/g, "/"));
+    if (segments === undefined)
       return;
-    const absolute = `/${segments2.join("/")}`;
+    const absolute = `/${segments.join("/")}`;
     return absolute === prefix || absolute.startsWith(`${prefix}/`) ? absolute : undefined;
   }
   const segments = normalizeSegments(target.replace(/\\/g, "/"));
@@ -584,8 +592,8 @@ var init_Journal = __esm(() => {
     }
     Journal.Service = Service;
   })(Journal ||= {});
-  ((Journal) => {
-    Journal.layer = (baseDir) => Layer5.effect(Journal.Service, Effect12.gen(function* () {
+  ((Journal2) => {
+    Journal2.layer = (baseDir) => Layer5.effect(Journal.Service, Effect12.gen(function* () {
       const deps = {
         fs: yield* FileSystem6.FileSystem,
         path: yield* Path5.Path
@@ -601,11 +609,11 @@ var init_Journal = __esm(() => {
         const created = Semaphore.makeUnsafe(1);
         return [created, new Map(map).set(stream, created)];
       });
-      const filePathOf2 = (stream) => deps.path.join(baseDir, `${stream}.ndjson`);
+      const filePathOf = (stream) => deps.path.join(baseDir, `${stream}.ndjson`);
       const idsPathOf = (stream) => deps.path.join(baseDir, `${stream}.ids.json`);
       const guarded = (stream, effect) => Effect12.flatMap(lockFor(stream), (semaphore) => semaphore.withPermits(1)(safeSegment(stream) ? withExclusiveDirectoryLock(deps.fs, deps.path.join(locksDir, `${stream}.lock`), effect, () => toError(stream, "append", "another process owns the stream lock")) : effect));
       const toError = (stream, operation, reason) => new JournalError({ operation, stream, reason });
-      const readFileRaw = (stream) => deps.fs.exists(filePathOf2(stream)).pipe(Effect12.catchTag("PlatformError", () => Effect12.succeed(false)), Effect12.flatMap((exists) => exists ? deps.fs.readFileString(filePathOf2(stream)).pipe(Effect12.catchTag("PlatformError", () => Effect12.fail(toError(stream, "read", "stream file unreadable")))) : Effect12.succeed("")));
+      const readFileRaw = (stream) => deps.fs.exists(filePathOf(stream)).pipe(Effect12.catchTag("PlatformError", () => Effect12.succeed(false)), Effect12.flatMap((exists) => exists ? deps.fs.readFileString(filePathOf(stream)).pipe(Effect12.catchTag("PlatformError", () => Effect12.fail(toError(stream, "read", "stream file unreadable")))) : Effect12.succeed("")));
       const decodeEntries = (raw, stream) => Effect12.suspend(() => {
         if (raw.trim().length === 0)
           return Effect12.succeed([]);
@@ -648,7 +656,7 @@ var init_Journal = __esm(() => {
         const ids = yield* readIds(input.stream);
         const requestId = input.requestId;
         if (requestId !== undefined && requestId in ids) {
-          const replay = entries.find((entry2) => entry2.sequence === ids[requestId]);
+          const replay = entries.find((entry) => entry.sequence === ids[requestId]);
           if (replay !== undefined)
             return replay;
         }
@@ -670,7 +678,7 @@ var init_Journal = __esm(() => {
 ` : `${raw.replace(/\n$/, "")}
 ${JSON.stringify(entry)}
 `;
-        yield* writeAtomic(filePathOf2(input.stream), nextRaw);
+        yield* writeAtomic(filePathOf(input.stream), nextRaw);
         if (input.requestId !== undefined) {
           yield* writeAtomic(idsPathOf(input.stream), JSON.stringify({
             ...ids,
@@ -701,7 +709,7 @@ ${JSON.stringify(entry)}
           const kept = validCount === 0 ? "" : lines.slice(0, validCount).join(`
 `) + `
 `;
-          yield* writeAtomic(filePathOf2(stream), kept);
+          yield* writeAtomic(filePathOf(stream), kept);
           return quarantined;
         }) : Effect12.succeed(0);
       }));
@@ -811,7 +819,7 @@ __export(exports_src, {
   createModule: () => createModule,
   verifyAssetsManifest: () => verifyAssetsManifest
 });
-import { Effect as Effect32, FileSystem as FileSystem10, Option as Option20, Path as Path8 } from "effect";
+import { Effect as Effect32, FileSystem as FileSystem10, Option as Option21, Path as Path8 } from "effect";
 var TSC_DIAGNOSTIC_RE, DEFAULT_ASSETS_ROOT, EXPECTED_COUNTS, unitRowOfKind = (kind, rel) => kind === "skills" ? rel.endsWith("/SKILL.md") : true, MANIFEST_HASH_RE, safeManifestRel = (rel) => rel.length > 0 && !rel.startsWith("/") && !rel.split("/").includes("..") && !rel.split("/").includes(""), parseManifestTsv = (raw) => {
   const cells = raw.split(`
 `).filter((line) => line.length > 0).map((line) => line.split("\t"));
@@ -838,7 +846,7 @@ var TSC_DIAGNOSTIC_RE, DEFAULT_ASSETS_ROOT, EXPECTED_COUNTS, unitRowOfKind = (ki
   const path = yield* Path8.Path;
   const manifestPath = path.join(assetsRoot, "manifest.tsv");
   const rawOpt = yield* fs.readFileString(manifestPath).pipe(Effect32.option);
-  if (Option20.isNone(rawOpt)) {
+  if (Option21.isNone(rawOpt)) {
     return {
       ok: false,
       reason: `manifest missing: ${manifestPath}`
@@ -861,25 +869,25 @@ var TSC_DIAGNOSTIC_RE, DEFAULT_ASSETS_ROOT, EXPECTED_COUNTS, unitRowOfKind = (ki
   const checked = yield* Effect32.forEach(rows, (row) => Effect32.gen(function* () {
     const target = path.join(assetsRoot, row.rel);
     const statOpt = yield* fs.stat(target).pipe(Effect32.option);
-    if (Option20.isNone(statOpt)) {
-      return Option20.some(`missing ${row.rel}`);
+    if (Option21.isNone(statOpt)) {
+      return Option21.some(`missing ${row.rel}`);
     }
     if (Number(statOpt.value.size) !== row.size) {
-      return Option20.some(`size-drift ${row.rel}`);
+      return Option21.some(`size-drift ${row.rel}`);
     }
     const contentOpt = yield* fs.readFileString(target).pipe(Effect32.option);
-    if (Option20.isNone(contentOpt)) {
-      return Option20.some(`unreadable ${row.rel}`);
+    if (Option21.isNone(contentOpt)) {
+      return Option21.some(`unreadable ${row.rel}`);
     }
-    return fnv1aHex(contentOpt.value) === row.hash ? Option20.none() : Option20.some(`content-drift ${row.rel}`);
+    return fnv1aHex(contentOpt.value) === row.hash ? Option21.none() : Option21.some(`content-drift ${row.rel}`);
   }), { concurrency: 8 });
-  const fileMismatches = checked.flatMap((o) => Option20.isSome(o) ? [o.value] : []);
+  const fileMismatches = checked.flatMap((o) => Option21.isSome(o) ? [o.value] : []);
   const walk = (relDir) => Effect32.gen(function* () {
     const entries = yield* fs.readDirectory(path.join(assetsRoot, relDir)).pipe(Effect32.catchTag("PlatformError", () => Effect32.succeed([])));
     const nested = yield* Effect32.forEach(entries, (entry) => Effect32.gen(function* () {
       const rel = `${relDir}/${entry}`;
       const statOpt = yield* fs.stat(path.join(assetsRoot, rel)).pipe(Effect32.option);
-      if (Option20.isNone(statOpt))
+      if (Option21.isNone(statOpt))
         return [];
       return statOpt.value.type === "Directory" ? yield* walk(rel) : [rel];
     }), { concurrency: 8 });
@@ -987,7 +995,7 @@ __export(exports_src2, {
   DEFAULT_ASSETS_ROOT: () => DEFAULT_ASSETS_ROOT2,
   createModule: () => createModule2
 });
-import { Effect as Effect33, FileSystem as FileSystem11, Option as Option21, Path as Path9 } from "effect";
+import { Effect as Effect33, FileSystem as FileSystem11, Option as Option22, Path as Path9 } from "effect";
 var EXPECTED_COUNTS2, unitRowOfKind2 = (kind, rel) => kind === "skills" ? rel.endsWith("/SKILL.md") : true, MANIFEST_HASH_RE2, safeManifestRel2 = (rel) => rel.length > 0 && !rel.startsWith("/") && !rel.split("/").includes("..") && !rel.split("/").includes(""), parseManifestTsv2 = (raw) => {
   const cells = raw.split(`
 `).filter((l) => l.length > 0).map((l) => l.split("\t"));
@@ -1010,7 +1018,7 @@ var EXPECTED_COUNTS2, unitRowOfKind2 = (kind, rel) => kind === "skills" ? rel.en
   const path = yield* Path9.Path;
   const manifestPath = path.join(assetsRoot, "manifest.tsv");
   const rawOpt = yield* fs.readFileString(manifestPath).pipe(Effect33.option);
-  if (Option21.isNone(rawOpt))
+  if (Option22.isNone(rawOpt))
     return { ok: false, reason: `manifest missing: ${manifestPath}` };
   const parsed = parseManifestTsv2(rawOpt.value);
   if (!parsed.ok)
@@ -1024,22 +1032,22 @@ var EXPECTED_COUNTS2, unitRowOfKind2 = (kind, rel) => kind === "skills" ? rel.en
   const checked = yield* Effect33.forEach(rows, (row) => Effect33.gen(function* () {
     const target = path.join(assetsRoot, row.rel);
     const statOpt = yield* fs.stat(target).pipe(Effect33.option);
-    if (Option21.isNone(statOpt))
-      return Option21.some(`missing ${row.rel}`);
+    if (Option22.isNone(statOpt))
+      return Option22.some(`missing ${row.rel}`);
     if (Number(statOpt.value.size) !== row.size)
-      return Option21.some(`size-drift ${row.rel}`);
+      return Option22.some(`size-drift ${row.rel}`);
     const contentOpt = yield* fs.readFileString(target).pipe(Effect33.option);
-    if (Option21.isNone(contentOpt))
-      return Option21.some(`unreadable ${row.rel}`);
-    return fnv1aHex(contentOpt.value) === row.hash ? Option21.none() : Option21.some(`content-drift ${row.rel}`);
+    if (Option22.isNone(contentOpt))
+      return Option22.some(`unreadable ${row.rel}`);
+    return fnv1aHex(contentOpt.value) === row.hash ? Option22.none() : Option22.some(`content-drift ${row.rel}`);
   }), { concurrency: 8 });
-  const fileMismatches = checked.flatMap((o) => Option21.isSome(o) ? [o.value] : []);
+  const fileMismatches = checked.flatMap((o) => Option22.isSome(o) ? [o.value] : []);
   const walk = (relDir) => Effect33.gen(function* () {
     const entries = yield* fs.readDirectory(path.join(assetsRoot, relDir)).pipe(Effect33.catchTag("PlatformError", () => Effect33.succeed([])));
     const nested = yield* Effect33.forEach(entries, (entry) => Effect33.gen(function* () {
       const rel = `${relDir}/${entry}`;
       const statOpt = yield* fs.stat(path.join(assetsRoot, rel)).pipe(Effect33.option);
-      if (Option21.isNone(statOpt))
+      if (Option22.isNone(statOpt))
         return [];
       return statOpt.value.type === "Directory" ? yield* walk(rel) : [rel];
     }), { concurrency: 8 });
@@ -1109,7 +1117,7 @@ var init_src3 = __esm(() => {
 });
 
 // src/index.ts
-import { Clock as Clock7, Effect as Effect34, FileSystem as FileSystem12, Layer as Layer16, Option as Option22, Path as Path10, Ref as Ref7, Schema as Schema34 } from "effect";
+import { Clock as Clock7, Data, Effect as Effect34, FileSystem as FileSystem12, Layer as Layer16, Option as Option23, Path as Path10, Ref as Ref7, Schema as Schema34 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { OtlpLogger, OtlpSerialization, OtlpTracer } from "effect/observability";
 import { Plugin } from "@opencode/plugin/effect";
@@ -1265,8 +1273,8 @@ var Intent;
   Intent.EditFile = EditFile;
   Intent.Value = Schema4.Union([WriteFile, EditFile]);
 })(Intent ||= {});
-((Intent) => {
-  Intent.contentRaw = (intent) => {
+((Intent2) => {
+  Intent2.contentRaw = (intent) => {
     const parts = intent instanceof Intent.WriteFile ? [intent.content] : intent.replacements.flatMap((r) => r.newText.length > 0 ? [r.newText] : []);
     return parts.join(`
 `);
@@ -1375,11 +1383,11 @@ var withFile = (filePath, content, changedSpans = none(), projectionError) => bu
 });
 var rawProjection = (input) => {
   const edits = property(input, "edits");
-  const editContent = Array.isArray(edits) ? edits.reduce((parts2, edit) => {
+  const editContent = Array.isArray(edits) ? edits.reduce((parts, edit) => {
     const oldText = nonEmptyStringOption(property(edit, "oldText"));
     const newText = nonEmptyStringOption(property(edit, "newText"));
     return [
-      ...parts2,
+      ...parts,
       ...Option3.isSome(oldText) ? [oldText.value] : [],
       ...Option3.isSome(newText) ? [newText.value] : []
     ];
@@ -1519,8 +1527,35 @@ var Projection;
 })(Projection ||= {});
 
 // packages/harness-kit/src/rule/Gate.ts
-init_Constants();
 import { Effect as Effect3, Option as Option4 } from "effect";
+
+// packages/harness-kit/src/EffectCode.ts
+var EFFECT_SOURCE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs"
+];
+var extensionOf = (filePath) => {
+  const base = filePath.split(/[\\/]/).at(-1) ?? "";
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase();
+};
+var isEffectSourcePath = (filePath) => EFFECT_SOURCE_EXTENSIONS.includes(extensionOf(filePath));
+var LEXEME_RE = /\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\[\s\S]|[^'\\\n\r])*'|"(?:\\[\s\S]|[^"\\\n\r])*"|`(?:\\[\s\S]|[^`\\])*`/g;
+var isComment = (lexeme) => lexeme.startsWith("//") || lexeme.startsWith("/*");
+var stripSourceComments = (source) => source.replace(LEXEME_RE, (lexeme) => isComment(lexeme) ? " " : lexeme);
+var stripCommentsAndStrings = (source) => source.replace(LEXEME_RE, (lexeme) => isComment(lexeme) ? " " : `${lexeme.charAt(0)}${lexeme.charAt(0)}`);
+var EFFECT_SPECIFIER = String.raw`['"](?:effect(?:\/[^'"\s]*)?|@effect\/[^'"\s]+)['"]`;
+var EFFECT_MODULE_REFERENCE_RE = new RegExp(String.raw`(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*${EFFECT_SPECIFIER}`);
+var EFFECT_USAGE_RE = /\bEffect\s*\.\s*[A-Za-z_$]|\bEffect\s*</;
+var containsEffectCode = (source) => EFFECT_MODULE_REFERENCE_RE.test(stripSourceComments(source)) || EFFECT_USAGE_RE.test(stripCommentsAndStrings(source));
+
+// packages/harness-kit/src/rule/Gate.ts
 var Gate;
 ((Gate) => {
   const noDecisions = [];
@@ -1534,13 +1569,17 @@ var Gate;
       const strict = input.agent !== undefined && options.strictAgents.includes(input.agent);
       if (!strict)
         return Effect3.succeed(noDecisions);
+      const filePath = input.writeIntent.filePath;
+      if (filePath !== undefined && !isEffectSourcePath(filePath)) {
+        return Effect3.succeed(noDecisions);
+      }
       return Effect3.flatMap(options.project(input.cwd, input.writeIntent), (projection) => {
         if (Option4.isNone(projection.content)) {
           if (!options.failClosed)
             return Effect3.succeed(noDecisions);
           return Effect3.succeed(block(`harness gate: cannot verify this edit safely (${projection.projectionError ?? "projection unavailable"}). ` + "Open the file to confirm the result, then retry."));
         }
-        if (!EFFECT_CODE_RE.test(projection.content.value)) {
+        if (!containsEffectCode(projection.content.value)) {
           return Effect3.succeed(noDecisions);
         }
         return Effect3.flatMap(options.loaded(input.sessionId ?? ""), (loaded) => loaded < options.min ? Effect3.map(options.reason(loaded), block) : Effect3.succeed(noDecisions));
@@ -2715,42 +2754,122 @@ var Origins;
 })(Origins ||= {});
 
 // src/mode/State.ts
-import { Context as Context10, Effect as Effect22, Layer as Layer10, Ref as Ref5, Schema as Schema24 } from "effect";
+init_Refs();
+import { Context as Context10, Effect as Effect22, Layer as Layer10, Option as Option11, Ref as Ref5, Schema as Schema24 } from "effect";
 
 class ModePersistenceError extends Schema24.TaggedError()("ModePersistenceError", { projectKey: Schema24.String, reason: Schema24.String }) {
 }
+var parentOf = (directory) => {
+  const trimmed = directory.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  if (cut < 0)
+    return Option11.none();
+  if (cut === 0)
+    return trimmed.length > 1 ? Option11.some(trimmed.slice(0, 1)) : Option11.none();
+  return Option11.some(trimmed.slice(0, cut));
+};
+var ancestorsOf = (directory) => Option11.match(parentOf(directory), {
+  onNone: () => [directory],
+  onSome: (parent) => parent === directory ? [directory] : [directory, ...ancestorsOf(parent)]
+});
 var ModeState;
 ((ModeState) => {
 
   class Tag extends Context10.Service()("opencode-effect-harness/opencode/ModeState") {
   }
   ModeState.Tag = Tag;
-  const keyFor = (projectKey) => `opencode-effect-harness/mode/${projectKey}`;
+  ModeState.keyFor = (directory) => `opencode-effect-harness/mode/${projectKeyOf(directory)}`;
   ModeState.make = (storage) => {
     const cache = Effect22.runSync(Ref5.make(new Map));
-    const loadOnce = (projectKey) => Effect22.gen(function* () {
-      const cached = yield* Ref5.get(cache).pipe(Effect22.map((m) => m.get(projectKey)));
+    const storedAt = (directory) => Effect22.gen(function* () {
+      const key = ModeState.keyFor(directory);
+      const cached = yield* Ref5.get(cache).pipe(Effect22.map((m) => m.get(key)));
       if (cached !== undefined)
         return cached;
-      const raw = yield* storage.get(keyFor(projectKey)).pipe(Effect22.orElseSucceed(() => {
+      const raw = yield* storage.get(key).pipe(Effect22.orElseSucceed(() => {
         return;
       }));
       const stored = raw;
-      const enabled = typeof stored?.enabled === "boolean" ? stored.enabled : true;
-      yield* Ref5.update(cache, (m) => new Map(m).set(projectKey, enabled));
-      return enabled;
+      const value = typeof stored?.enabled === "boolean" ? Option11.some(stored.enabled) : Option11.none();
+      yield* Ref5.update(cache, (m) => new Map(m).set(key, value));
+      return value;
     });
+    const nearest = (chain) => {
+      const [head, ...rest] = chain;
+      if (head === undefined)
+        return Effect22.succeed({ enabled: true, source: Option11.none() });
+      return Effect22.flatMap(storedAt(head), (value) => Option11.match(value, {
+        onNone: () => nearest(rest),
+        onSome: (enabled) => Effect22.succeed({ enabled, source: Option11.some(head) })
+      }));
+    };
+    const resolve = (directory) => nearest(ancestorsOf(directory));
     return {
-      enabled: loadOnce,
-      set: ({ projectKey, enabled }) => Effect22.gen(function* () {
-        yield* storage.set(keyFor(projectKey), { enabled, updatedAt: new Date().toISOString() }).pipe(Effect22.mapError(() => new ModePersistenceError({ projectKey, reason: "storage write failed" })));
-        yield* Ref5.update(cache, (m) => new Map(m).set(projectKey, enabled));
+      enabled: (directory) => Effect22.map(resolve(directory), (r) => r.enabled),
+      resolve,
+      set: ({ directory, enabled }) => Effect22.gen(function* () {
+        const key = ModeState.keyFor(directory);
+        yield* storage.set(key, { enabled, directory, updatedAt: new Date().toISOString() }).pipe(Effect22.mapError(() => new ModePersistenceError({
+          projectKey: projectKeyOf(directory),
+          reason: "storage write failed"
+        })));
+        yield* Ref5.update(cache, (m) => new Map(m).set(key, Option11.some(enabled)));
         return enabled;
       })
     };
   };
   ModeState.layerFrom = (storage) => Layer10.succeed(Tag, Tag.of(ModeState.make(storage)));
 })(ModeState ||= {});
+
+// src/mode/Rpc.ts
+var directoryProperty = {
+  type: "string",
+  description: "Absolute directory whose mode is read or set (a session or location directory)."
+};
+var statusSchema = {
+  type: "object",
+  properties: {
+    directory: { type: "string" },
+    enabled: { type: "boolean" },
+    source: { type: "string" }
+  },
+  required: ["directory", "enabled"],
+  additionalProperties: false
+};
+var failureData = {
+  type: "object",
+  properties: { reason: { type: "string" } },
+  required: ["reason"]
+};
+var HarnessModeRpc = {
+  id: "opencode.effect-harness.mode",
+  methods: {
+    status: {
+      input: {
+        type: "object",
+        properties: { directory: directoryProperty },
+        required: ["directory"],
+        additionalProperties: false
+      },
+      output: statusSchema,
+      errors: { invalid_request: failureData }
+    },
+    toggle: {
+      input: {
+        type: "object",
+        properties: {
+          directory: directoryProperty,
+          enabled: { type: "boolean", description: "Target state; omit to flip the effective state." }
+        },
+        required: ["directory"],
+        additionalProperties: false
+      },
+      output: statusSchema,
+      errors: { invalid_request: failureData, persistence_failed: failureData }
+    }
+  },
+  events: { changed: { schema: statusSchema } }
+};
 
 // src/Ledger.ts
 import { Context as Context11, Effect as Effect23, Layer as Layer11, Ref as Ref6 } from "effect";
@@ -2987,7 +3106,7 @@ var consumeAll = (stream, handlers) => Stream.runForEach(stream, (event) => {
 })));
 
 // src/agent/Policy.ts
-import { Option as Option11, Predicate } from "effect";
+import { Option as Option12, Predicate } from "effect";
 var OPT_OUT_KEY = "opencode-effect-harness";
 var AgentPolicy;
 ((AgentPolicy) => {
@@ -3002,8 +3121,8 @@ var AgentPolicy;
     return true;
   };
   AgentPolicy.isDisabled = (disabled, agent) => {
-    const id = Predicate.isString(agent) ? Option11.some(agent) : Option11.none();
-    return Option11.isSome(id) && disabled.has(id.value);
+    const id = Predicate.isString(agent) ? Option12.some(agent) : Option12.none();
+    return Option12.isSome(id) && disabled.has(id.value);
   };
 })(AgentPolicy ||= {});
 
@@ -3083,7 +3202,7 @@ ${HARNESS_TOOL_PROTOCOL}`
 };
 
 // src/session/Executor.ts
-import { Clock as Clock3, Context as Context12, Duration, Effect as Effect26, Exit, Layer as Layer12, Option as Option12, Schema as Schema26 } from "effect";
+import { Clock as Clock3, Context as Context12, Duration, Effect as Effect26, Exit, Layer as Layer12, Option as Option13, Schema as Schema26 } from "effect";
 var ExecutorOperation = Schema26.Literals(["model", "session", "generate", "timeout"]);
 
 class ExecutorError extends Schema26.TaggedError()("ExecutorError", { operation: ExecutorOperation, reason: Schema26.String }) {
@@ -3108,14 +3227,14 @@ var Executor;
   Executor.Tag = Tag;
   Executor.make = (deps) => ({
     run: (request) => Effect26.gen(function* () {
-      const info = yield* Effect26.flatMap(deps.modelInfo(request.profile.provider, request.profile.model), Option12.match({
+      const info = yield* Effect26.flatMap(deps.modelInfo(request.profile.provider, request.profile.model), Option13.match({
         onNone: () => Effect26.fail(new ExecutorError({
           operation: "model",
           reason: `unknown model ${request.profile.provider}/${request.profile.model} in catalog`
         })),
         onSome: Effect26.succeed
       }));
-      yield* Option12.match(Option12.fromNullishOr(request.profile.variant), {
+      yield* Option13.match(Option13.fromNullishOr(request.profile.variant), {
         onNone: () => Effect26.void,
         onSome: (variant) => info.variants.some((candidate) => candidate.id === variant) ? Effect26.void : Effect26.fail(new ExecutorError({
           operation: "model",
@@ -3167,12 +3286,12 @@ var Executor;
 })(Executor ||= {});
 
 // src/benchmark/Tool.ts
-import { Clock as Clock6, Effect as Effect31, Match as Match3, Option as Option19, Schema as Schema33 } from "effect";
+import { Clock as Clock6, Effect as Effect31, Match as Match3, Option as Option20, Schema as Schema33 } from "effect";
 
 // packages/compound-kit/src/Task.ts
 init_src();
 init_Slug();
-import { Array as Arr, Option as Option13, Schema as Schema27 } from "effect";
+import { Array as Arr, Option as Option14, Schema as Schema27 } from "effect";
 var BoundedNumber = (minimum, maximum) => Schema27.Finite.check(Schema27.isBetween({ minimum, maximum }));
 
 class ModelProfile extends Schema27.Class("ModelProfile")({
@@ -3219,8 +3338,8 @@ class TaskError extends Schema27.TaggedError()("TaskError", {
 var decodeTaskSpec = Schema27.decodeUnknownSync(TaskSpec);
 var renderCandidatePrompt = (spec) => {
   const bounds = Arr.getSomes([
-    Option13.map(Option13.fromNullishOr(spec.constraints.maxSnippets), (max) => `- at most ${String(max)} Effect snippets`),
-    Option13.some(`- at most ${String(spec.constraints.maxOutputChars)} characters total`)
+    Option14.map(Option14.fromNullishOr(spec.constraints.maxSnippets), (max) => `- at most ${String(max)} Effect snippets`),
+    Option14.some(`- at most ${String(spec.constraints.maxOutputChars)} characters total`)
   ]);
   return {
     system: [
@@ -3229,7 +3348,7 @@ var renderCandidatePrompt = (spec) => {
       "Output is data: it will be parsed mechanically. No prose outside the JSON."
     ].join(`
 `),
-    user: Option13.match(Option13.fromNullishOr(spec.prompt), {
+    user: Option14.match(Option14.fromNullishOr(spec.prompt), {
       onNone: () => [
         `# Task: ${spec.title}`,
         "",
@@ -3361,15 +3480,15 @@ var TaskStore;
   TaskStore.layerFrom = (impl) => Layer13.succeed(Tag, Tag.of(impl));
 })(TaskStore ||= {});
 // src/benchmark/Runner.ts
-import { Clock as Clock4, Effect as Effect29, Option as Option17, Random, Result as Result2, Schema as Schema31 } from "effect";
+import { Clock as Clock4, Effect as Effect29, Option as Option18, Random, Result as Result2, Schema as Schema31 } from "effect";
 
 // packages/compound-kit/src/Evaluator.ts
-import { Context as Context14, Effect as Effect28, Option as Option16, Order as Order4, Schema as Schema30 } from "effect";
+import { Context as Context14, Effect as Effect28, Option as Option17, Order as Order4, Schema as Schema30 } from "effect";
 import { sort as sort5 } from "effect/Array";
 
 // packages/harness-kit/src/Syntax.ts
 import { Lang as Lang2, parse as parse2 } from "@ast-grep/napi";
-import { Option as Option15, Order as Order3, Schema as Schema29 } from "effect";
+import { Option as Option16, Order as Order3, Schema as Schema29 } from "effect";
 import { sort as sort4 } from "effect/Array";
 
 class Diagnostic2 extends Schema29.Class("SyntaxDiagnostic")({
@@ -3391,21 +3510,21 @@ var lineColumnOf = (source, index) => {
 };
 var langOf = (filePath) => {
   if (filePath.endsWith(".tsx"))
-    return Option15.some(Lang2.Tsx);
+    return Option16.some(Lang2.Tsx);
   if (filePath.endsWith(".ts"))
-    return Option15.some(Lang2.TypeScript);
+    return Option16.some(Lang2.TypeScript);
   if (filePath.endsWith(".jsx"))
-    return Option15.some(Lang2.Tsx);
+    return Option16.some(Lang2.Tsx);
   if (filePath.endsWith(".js"))
-    return Option15.some(Lang2.JavaScript);
-  return Option15.none();
+    return Option16.some(Lang2.JavaScript);
+  return Option16.none();
 };
 var collectByKind = (node, kind) => node.children().reduce((acc, child) => [...acc, ...collectByKind(child, kind)], node.is(kind) ? [node] : []);
 var nodesOf = (root, kind) => collectByKind(root.root(), kind);
-var parseRoot = Option15.liftThrowable((lang, source) => parse2(lang, source));
+var parseRoot = Option16.liftThrowable((lang, source) => parse2(lang, source));
 var diagnostics = (lang, source) => {
   const parsed = parseRoot(lang, source);
-  if (Option15.isNone(parsed)) {
+  if (Option16.isNone(parsed)) {
     return [
       new Diagnostic2({
         kind: "error",
@@ -3442,7 +3561,7 @@ var diagnostics = (lang, source) => {
     return sort4(found, Order3.mapInput(Order3.Number, (diagnostic) => diagnostic.start));
   }
 };
-var diagnosticsForFile = (filePath, source) => Option15.match(langOf(filePath), {
+var diagnosticsForFile = (filePath, source) => Option16.match(langOf(filePath), {
   onNone: () => [],
   onSome: (lang) => diagnostics(lang, source)
 });
@@ -3462,7 +3581,7 @@ class DesignBrief extends Schema30.Class("DesignBrief")({
 }) {
 }
 var decodeBriefSync = Schema30.decodeUnknownSync(Schema30.Union([DesignBrief, Schema30.fromJsonString(DesignBrief)]));
-var decodeBrief = Option16.liftThrowable(decodeBriefSync);
+var decodeBrief = Option17.liftThrowable(decodeBriefSync);
 
 class EvaluatorError extends Schema30.TaggedError()("EvaluatorError", { operation: Schema30.String, reason: Schema30.String }) {
 }
@@ -3475,8 +3594,8 @@ var boundsPenalty = (count, max, findings, label) => {
 };
 var evaluateDesignBrief = (output, constraints) => {
   const findings = [];
-  const bounded = Option16.liftThrowable(Schema30.decodeUnknownSync(Schema30.String.check(Schema30.isMaxLength(constraints.maxOutputChars))))(output);
-  if (Option16.isNone(bounded)) {
+  const bounded = Option17.liftThrowable(Schema30.decodeUnknownSync(Schema30.String.check(Schema30.isMaxLength(constraints.maxOutputChars))))(output);
+  if (Option17.isNone(bounded)) {
     return {
       contractValid: false,
       findings: [`output exceeds ${String(constraints.maxOutputChars)} characters`],
@@ -3484,7 +3603,7 @@ var evaluateDesignBrief = (output, constraints) => {
     };
   }
   const decoded = decodeBrief(output);
-  if (Option16.isNone(decoded)) {
+  if (Option17.isNone(decoded)) {
     return { contractValid: false, findings: ["output is not a valid design-brief@1 document"], score: 0 };
   }
   const brief = decoded.value;
@@ -3519,7 +3638,7 @@ var byLeaderOrder = Order4.combineAll([
   Order4.mapInput(Order4.String, (ref) => ref.profileId),
   Order4.mapInput(Order4.String, (ref) => ref.trialId)
 ]);
-var selectLeader = (scored) => Option16.fromUndefinedOr(sort5([...scored].filter((ref) => Number.isFinite(ref.total)), byLeaderOrder)[0]);
+var selectLeader = (scored) => Option17.fromUndefinedOr(sort5([...scored].filter((ref) => Number.isFinite(ref.total)), byLeaderOrder)[0]);
 
 // src/benchmark/Runner.ts
 var JUDGE_DIMENSIONS = [
@@ -3608,7 +3727,7 @@ var Runner2;
     const raw = fenced?.[1] ?? trimmed;
     return Schema31.decodeSync(Schema31.fromJsonString(Schema31.Unknown))(raw);
   };
-  const runJudge = (deps, trialLabel, rubric, output) => Option17.match(Option17.fromNullishOr(deps.judgeProfile), {
+  const runJudge = (deps, trialLabel, rubric, output) => Option18.match(Option18.fromNullishOr(deps.judgeProfile), {
     onNone: () => Effect29.fail(fail("judge", "no judge profile configured")),
     onSome: (judgeProfile) => Effect29.flatMap(deps.workspaceDirFor(`judge:${trialLabel}`), (workspaceDir) => deps.executor.run({
       label: `judge:${trialLabel}`,
@@ -3654,7 +3773,7 @@ var Runner2;
         ...profile.variant === undefined ? {} : { variant: profile.variant },
         trial: trialNo
       };
-      const step2 = yield* Effect29.result(deps.executor.run({
+      const step = yield* Effect29.result(deps.executor.run({
         label: `${input.task.spec.taskId} ${profile.id} trial ${String(trialNo)}`,
         system: prompt.system,
         user: prompt.user,
@@ -3663,31 +3782,31 @@ var Runner2;
         workspaceDir,
         timeoutMs: deps.timeoutMs
       }));
-      if (Result2.isFailure(step2)) {
-        const status = STATUS_BY_OPERATION[step2.failure.operation];
+      if (Result2.isFailure(step)) {
+        const status = STATUS_BY_OPERATION[step.failure.operation];
         const outcome = {
           trialId,
           status,
-          errorReason: step2.failure.reason.slice(0, 500),
+          errorReason: step.failure.reason.slice(0, 500),
           finishedAtMs: yield* Clock4.currentTimeMillis
         };
-        const completed2 = yield* store.completeTrial(outcome);
+        const completed = yield* store.completeTrial(outcome);
         yield* Effect29.ignore(store.recordTrace({
           trialId,
           kind: "terminal",
-          payloadJson: Schema31.encodeSync(TERMINAL_TRACE_CODEC)(new TerminalTracePayload({ status, reason: step2.failure.reason.slice(0, 500) })),
+          payloadJson: Schema31.encodeSync(TERMINAL_TRACE_CODEC)(new TerminalTracePayload({ status, reason: step.failure.reason.slice(0, 500) })),
           now: yield* Clock4.currentTimeMillis
         }));
         return {
           trialId,
           profileId: profile.id,
-          status: Option17.match(completed2, {
+          status: Option18.match(completed, {
             onNone: () => status,
             onSome: () => status
           })
         };
       }
-      const generated = step2.success;
+      const generated = step.success;
       const outputForStore = generated.text.slice(0, input.task.spec.constraints.maxOutputChars);
       const outputHash = fnv1aHex(outputForStore);
       const deterministic = input.task.spec.evaluatorId === "design-brief@1" ? evaluateDesignBrief(generated.text, input.task.spec.constraints) : {
@@ -3696,7 +3815,7 @@ var Runner2;
         score: generated.text.trim().length > 0 ? 1 : 0
       };
       if (!deterministic.contractValid) {
-        const completed2 = yield* store.completeTrial({
+        const completed = yield* store.completeTrial({
           trialId,
           status: "contract-invalid",
           outputText: outputForStore,
@@ -3719,7 +3838,7 @@ var Runner2;
         return {
           trialId,
           profileId: profile.id,
-          status: Option17.match(completed2, {
+          status: Option18.match(completed, {
             onNone: () => "contract-invalid",
             onSome: () => "contract-invalid"
           })
@@ -3727,7 +3846,7 @@ var Runner2;
       }
       const judged = yield* Effect29.result(runJudge(deps, trialId, input.task.spec.rubric, outputForStore));
       if (Result2.isFailure(judged)) {
-        const completed2 = yield* store.completeTrial({
+        const completed = yield* store.completeTrial({
           trialId,
           status: "judge-unavailable",
           outputText: outputForStore,
@@ -3750,7 +3869,7 @@ var Runner2;
         return {
           trialId,
           profileId: profile.id,
-          status: Option17.match(completed2, {
+          status: Option18.match(completed, {
             onNone: () => "judge-unavailable",
             onSome: () => "judge-unavailable"
           })
@@ -3864,12 +3983,12 @@ var Runner2;
     const summary = {
       jobId,
       outcomes,
-      ...Option17.isSome(leader) ? { leadingTrialId: leader.value.trialId, leadingTotal: leader.value.total } : {}
+      ...Option18.isSome(leader) ? { leadingTrialId: leader.value.trialId, leadingTotal: leader.value.total } : {}
     };
     yield* store.completeJob({
       jobId,
       status: scored > 0 ? "completed" : "failed",
-      ...Option17.isSome(leader) ? { leading: { trialId: leader.value.trialId, total: leader.value.total } } : {},
+      ...Option18.isSome(leader) ? { leading: { trialId: leader.value.trialId, total: leader.value.total } } : {},
       history: {
         kind: "job.completed",
         payloadJson: Schema31.encodeSync(COMPLETED_CODEC)(new CompletedPayload({ scored, trials: outcomes.length }))
@@ -3881,11 +4000,7 @@ var Runner2;
 })(Runner2 ||= {});
 
 // packages/bench-store/src/Store.ts
-var exports_Store = {};
-__export(exports_Store, {
-  layer: () => layer
-});
-import { Clock as Clock5, Effect as Effect30, FileSystem as FileSystem8, Layer as Layer14, Match as Match2, Option as Option18, Path as Path7, Schema as Schema32 } from "effect";
+import { Clock as Clock5, Effect as Effect30, FileSystem as FileSystem8, Layer as Layer14, Match as Match2, Option as Option19, Path as Path7, Schema as Schema32 } from "effect";
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
 import { SqlClient, SqlError } from "effect/sql";
 import { Reactivity } from "effect/reactivity";
@@ -4224,15 +4339,15 @@ var makeService = Effect30.gen(function* () {
       const specJson = encodeSpecJson(input.spec);
       const same = yield* sql`SELECT revision, created_at_ms AS "createdAtMs", spec_json AS "specJson"
 							FROM task_revisions WHERE revision = ${input.revision} AND task_id = ${input.spec.taskId}`;
-      const identical = Option18.map(Option18.fromNullishOr(same[0]), decodeSpecRowShape);
-      if (Option18.isSome(identical)) {
+      const identical = Option19.map(Option19.fromNullishOr(same[0]), decodeSpecRowShape);
+      if (Option19.isSome(identical)) {
         if (identical.value.specJson !== specJson) {
           return yield* Effect30.fail(fail2("upsertTask", `revision ${input.revision} does not match its existing content`));
         }
         return specFromRow(identical.value);
       }
       const existing = yield* sql`SELECT id FROM tasks WHERE id = ${input.spec.taskId}`;
-      yield* Option18.match(Option18.fromNullishOr(existing[0]), {
+      yield* Option19.match(Option19.fromNullishOr(existing[0]), {
         onNone: () => sql`INSERT INTO tasks (id, title, domain, current_revision, updated_at_ms)
 									VALUES (${input.spec.taskId}, ${input.spec.title}, ${input.spec.domain}, ${input.revision}, ${input.now})`,
         onSome: () => sql`UPDATE tasks SET title = ${input.spec.title}, domain = ${input.spec.domain},
@@ -4244,7 +4359,7 @@ var makeService = Effect30.gen(function* () {
     })).pipe(Effect30.mapError(mapSqlError("upsertTask"))),
     getTask: (taskId) => Effect30.map(sql`SELECT r.revision, r.created_at_ms AS "createdAtMs", r.spec_json AS "specJson"
 						FROM tasks t JOIN task_revisions r ON r.revision = t.current_revision
-						WHERE t.id = ${taskId}`, (rows) => Option18.map(Option18.fromNullishOr(rows[0]), (row) => specFromRow(decodeSpecRowShape(row)))).pipe(Effect30.mapError(mapSqlError("getTask"))),
+						WHERE t.id = ${taskId}`, (rows) => Option19.map(Option19.fromNullishOr(rows[0]), (row) => specFromRow(decodeSpecRowShape(row)))).pipe(Effect30.mapError(mapSqlError("getTask"))),
     listTasks: (cursor) => Effect30.gen(function* () {
       const LIMIT = 50;
       const rows = cursor === undefined ? yield* sql`SELECT r.revision, r.created_at_ms AS "createdAtMs", r.spec_json AS "specJson", t.id AS "taskId"
@@ -4257,7 +4372,7 @@ var makeService = Effect30.gen(function* () {
       const page = hasNext ? tasks.slice(0, LIMIT) : tasks;
       return {
         items: page,
-        nextCursor: hasNext ? Option18.map(Option18.fromNullishOr(page[LIMIT - 1]), (task) => task.spec.taskId) : Option18.none()
+        nextCursor: hasNext ? Option19.map(Option19.fromNullishOr(page[LIMIT - 1]), (task) => task.spec.taskId) : Option19.none()
       };
     }).pipe(Effect30.mapError(mapSqlError("listTasks"))),
     upsertProfile: (profile) => Effect30.gen(function* () {
@@ -4268,7 +4383,7 @@ var makeService = Effect30.gen(function* () {
 						model = excluded.model, variant = excluded.variant`;
     }).pipe(Effect30.mapError(mapSqlError("upsertProfile"))),
     listProfiles: () => Effect30.map(sql`SELECT id, provider, model, variant FROM model_profiles ORDER BY id LIMIT ${LIST_CAP}`, (rows) => rows.map((row) => profileFromRow(decodeProfileRow(row)))).pipe(Effect30.mapError(mapSqlError("listProfiles"))),
-    getProfile: (profileId) => Effect30.map(sql`SELECT id, provider, model, variant FROM model_profiles WHERE id = ${profileId}`, (rows) => Option18.map(Option18.fromNullishOr(rows[0]), (row) => profileFromRow(decodeProfileRow(row)))).pipe(Effect30.mapError(mapSqlError("getProfile"))),
+    getProfile: (profileId) => Effect30.map(sql`SELECT id, provider, model, variant FROM model_profiles WHERE id = ${profileId}`, (rows) => Option19.map(Option19.fromNullishOr(rows[0]), (row) => profileFromRow(decodeProfileRow(row)))).pipe(Effect30.mapError(mapSqlError("getProfile"))),
     createJob: (input) => Effect30.gen(function* () {
       const task = yield* sql`SELECT revision FROM task_revisions
 						WHERE task_id = ${input.taskId} AND revision = ${input.taskRevision}`;
@@ -4296,7 +4411,7 @@ var makeService = Effect30.gen(function* () {
 						blueprint_id AS "blueprintId", blueprint_hash AS "blueprintHash",
 						evaluator_id AS "evaluatorId", rubric_hash AS "rubricHash",
 						created_at_ms AS "createdAtMs", status
-						FROM benchmark_jobs WHERE job_id = ${jobId}`, (rows) => Option18.map(Option18.fromNullishOr(rows[0]), (row) => jobFromRow(decodeJobRow(row)))).pipe(Effect30.mapError(mapSqlError("getJob"))),
+						FROM benchmark_jobs WHERE job_id = ${jobId}`, (rows) => Option19.map(Option19.fromNullishOr(rows[0]), (row) => jobFromRow(decodeJobRow(row)))).pipe(Effect30.mapError(mapSqlError("getJob"))),
     createTrials: (trials) => sql.withTransaction(Effect30.forEach(trials, (trial) => Effect30.gen(function* () {
       const e = encodeTrialRecord(trial);
       yield* sql`INSERT INTO benchmark_trials
@@ -4335,10 +4450,10 @@ var makeService = Effect30.gen(function* () {
 								duration_ms AS "durationMs", tokens_in AS "tokensIn", tokens_out AS "tokensOut",
 								session_id AS "sessionId", error_reason AS "errorReason",
 								started_at_ms AS "startedAtMs", finished_at_ms AS "finishedAtMs"`;
-      const record = Option18.map(Option18.fromNullishOr(updated[0]), (row) => trialFromRow(decodeTrialRow(row)));
-      yield* Option18.match(record, {
+      const record = Option19.map(Option19.fromNullishOr(updated[0]), (row) => trialFromRow(decodeTrialRow(row)));
+      yield* Option19.match(record, {
         onNone: () => Effect30.void,
-        onSome: () => Option18.match(Option18.fromNullishOr(outcome.score), {
+        onSome: () => Option19.match(Option19.fromNullishOr(outcome.score), {
           onNone: () => Effect30.void,
           onSome: (score) => sql`INSERT INTO trial_scores
 										(score_id, trial_id, evaluator_id, rubric_hash, deterministic_json, dimensions_json, total, scored_at_ms)
@@ -4386,7 +4501,7 @@ var makeService = Effect30.gen(function* () {
       if (updated.length === 0) {
         return yield* Effect30.fail(fail2("completeJob", `job ${input.jobId} is missing or already terminal`));
       }
-      yield* Option18.match(Option18.fromNullishOr(input.leading), {
+      yield* Option19.match(Option19.fromNullishOr(input.leading), {
         onNone: () => Effect30.void,
         onSome: (leading) => sql`INSERT INTO leading_solutions (job_id, trial_id, total, selected_at_ms)
 									SELECT ${input.jobId}, trial_id, ${leading.total}, ${input.now}
@@ -4396,12 +4511,12 @@ var makeService = Effect30.gen(function* () {
       });
       const head = yield* sql`SELECT sequence, hash FROM benchmark_history
 							WHERE job_id = ${input.jobId} ORDER BY sequence DESC LIMIT 1`;
-      const last = Option18.map(Option18.fromNullishOr(head[0]), decodeHistoryHead);
-      const sequence = Option18.match(last, {
+      const last = Option19.map(Option19.fromNullishOr(head[0]), decodeHistoryHead);
+      const sequence = Option19.match(last, {
         onNone: () => 0,
         onSome: (row) => row.sequence + 1
       });
-      const previousHash = Option18.match(last, {
+      const previousHash = Option19.match(last, {
         onNone: () => "genesis",
         onSome: (row) => row.hash
       });
@@ -4412,16 +4527,16 @@ var makeService = Effect30.gen(function* () {
 								${input.now})`;
     })).pipe(Effect30.mapError(mapSqlError("completeJob"))),
     getLeading: (jobId) => Effect30.map(sql`SELECT job_id AS "jobId", trial_id AS "trialId", total, selected_at_ms AS "selectedAtMs"
-						FROM leading_solutions WHERE job_id = ${jobId}`, (rows) => Option18.map(Option18.fromNullishOr(rows[0]), (row) => new TaskStore.LeadingRecord(decodeLeadingRow(row)))).pipe(Effect30.mapError(mapSqlError("getLeading"))),
+						FROM leading_solutions WHERE job_id = ${jobId}`, (rows) => Option19.map(Option19.fromNullishOr(rows[0]), (row) => new TaskStore.LeadingRecord(decodeLeadingRow(row)))).pipe(Effect30.mapError(mapSqlError("getLeading"))),
     appendHistory: (input) => sql.withTransaction(Effect30.gen(function* () {
       const head = yield* sql`SELECT sequence, hash FROM benchmark_history
 							WHERE job_id = ${input.jobId} ORDER BY sequence DESC LIMIT 1`;
-      const last = Option18.map(Option18.fromNullishOr(head[0]), decodeHistoryHead);
-      const sequence = Option18.match(last, {
+      const last = Option19.map(Option19.fromNullishOr(head[0]), decodeHistoryHead);
+      const sequence = Option19.match(last, {
         onNone: () => 0,
         onSome: (row) => row.sequence + 1
       });
-      const previousHash = Option18.match(last, {
+      const previousHash = Option19.match(last, {
         onNone: () => "genesis",
         onSome: (row) => row.hash
       });
@@ -4473,9 +4588,9 @@ var makeService = Effect30.gen(function* () {
       const now = input.now;
       const head = yield* sql`SELECT sequence, hash FROM benchmark_trace_events_v2
 						WHERE trial_id = ${input.trialId} ORDER BY sequence DESC LIMIT 1`;
-      const last = Option18.map(Option18.fromNullishOr(head[0]), (row) => Schema32.decodeUnknownSync(Schema32.Struct({ sequence: Schema32.Number, hash: Schema32.String }))(row));
-      const sequence = Option18.match(last, { onNone: () => 0, onSome: (row) => row.sequence + 1 });
-      const previousHash = Option18.match(last, { onNone: () => "genesis", onSome: (row) => row.hash });
+      const last = Option19.map(Option19.fromNullishOr(head[0]), (row) => Schema32.decodeUnknownSync(Schema32.Struct({ sequence: Schema32.Number, hash: Schema32.String }))(row));
+      const sequence = Option19.match(last, { onNone: () => 0, onSome: (row) => row.sequence + 1 });
+      const previousHash = Option19.match(last, { onNone: () => "genesis", onSome: (row) => row.hash });
       const hash = seal2({ sequence, previousHash, kind: input.kind, payloadJson: input.payloadJson, now });
       yield* sql`INSERT INTO benchmark_trace_events_v2
 						(trial_id, sequence, kind, payload_json, previous_hash, hash, created_at_ms)
@@ -4576,11 +4691,11 @@ var err = (reason) => ({
   status: "error",
   content: encodeResult({ kind: "error", reason: reason.slice(0, 400) })
 });
-var benchmarkStoreLayer = (filename, platform) => Match3.value(filename).pipe(Match3.when({ _tag: "Memory" }, () => exports_Store.layer({ _tag: "Memory" })), Match3.when({ _tag: "File" }, (file) => exports_Store.layer(file, platform)), Match3.exhaustive);
+var benchmarkStoreLayer = (filename, platform) => Match3.value(filename).pipe(Match3.when({ _tag: "Memory" }, () => layer({ _tag: "Memory" })), Match3.when({ _tag: "File" }, (file) => layer(file, platform)), Match3.exhaustive);
 var BenchmarkTool;
 ((BenchmarkTool) => {
-  const SPEC_JSON2 = Schema33.fromJsonString(TaskSpec);
-  const revisionOf = (spec) => fnv1aHex(Schema33.encodeSync(SPEC_JSON2)(spec));
+  const SPEC_JSON = Schema33.fromJsonString(TaskSpec);
+  const revisionOf = (spec) => fnv1aHex(Schema33.encodeSync(SPEC_JSON)(spec));
 
   class TaskView extends Schema33.Class("TaskView")({
     id: Schema33.String,
@@ -4604,7 +4719,7 @@ var BenchmarkTool;
     hasReferenceSolution: task.spec.referenceSolution !== undefined,
     ...task.spec.prompt !== undefined ? { hasPrompt: true } : {}
   }));
-  const fail3 = (reason) => new TaskError({ operation: "tool", reason });
+  const fail = (reason) => new TaskError({ operation: "tool", reason });
   const buildConstraints = (input) => new TaskConstraints({
     maxOutputChars: input.maxOutputChars ?? 8000,
     ...input.maxSnippets !== undefined ? { maxSnippets: input.maxSnippets } : {}
@@ -4630,33 +4745,33 @@ var BenchmarkTool;
   const startBenchmark = (deps, fields) => Effect31.flatMap(seedProfiles(deps), () => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
     const taskOption = yield* store.getTask(fields.taskId);
-    const task = Option19.match(taskOption, {
+    const task = Option20.match(taskOption, {
       onNone: () => null,
       onSome: (value) => value
     });
     if (task === null) {
-      return yield* Effect31.fail(fail3(`unknown task ${fields.taskId}`));
+      return yield* Effect31.fail(fail(`unknown task ${fields.taskId}`));
     }
     const judgeProfileId = fields.judgeProfileId ?? deps.benchmark.judgeProfileId;
-    const judgeProfileOption = judgeProfileId === undefined ? Option19.none() : yield* store.getProfile(judgeProfileId);
-    if (judgeProfileId !== undefined && Option19.isNone(judgeProfileOption)) {
-      return yield* Effect31.fail(fail3(`unknown judge profile ${judgeProfileId}`));
+    const judgeProfileOption = judgeProfileId === undefined ? Option20.none() : yield* store.getProfile(judgeProfileId);
+    if (judgeProfileId !== undefined && Option20.isNone(judgeProfileOption)) {
+      return yield* Effect31.fail(fail(`unknown judge profile ${judgeProfileId}`));
     }
     const resolved = yield* Effect31.forEach(task.spec.modelProfileIds, (profileId) => store.getProfile(profileId), { concurrency: 1 });
-    const profiles = resolved.flatMap((profileOption) => Option19.match(profileOption, {
+    const profiles = resolved.flatMap((profileOption) => Option20.match(profileOption, {
       onNone: () => [],
       onSome: (profile) => [profile]
     }));
     const missing = task.spec.modelProfileIds.filter((id) => !profiles.some((profile) => profile.id === id));
     if (profiles.length === 0 || missing.length > 0) {
-      return yield* Effect31.fail(fail3(`profiles not resolvable for ${fields.taskId}: ${missing.join(", ") || "(none configured)"}; add via profile.add or compound.benchmark.models`));
+      return yield* Effect31.fail(fail(`profiles not resolvable for ${fields.taskId}: ${missing.join(", ") || "(none configured)"}; add via profile.add or compound.benchmark.models`));
     }
     const trials = fields.trials ?? 1;
     const concurrency = Math.min(fields.concurrency ?? deps.benchmark.concurrency, deps.benchmark.concurrency);
     const summary = yield* Runner2.run({
       store,
       executor: deps.executor,
-      ...Option19.isSome(judgeProfileOption) ? { judgeProfile: judgeProfileOption.value } : {},
+      ...Option20.isSome(judgeProfileOption) ? { judgeProfile: judgeProfileOption.value } : {},
       workspaceDirFor: deps.workspaceDirFor,
       cleanupWorkspace: deps.cleanupWorkspace,
       workerAgent: deps.benchmark.workerAgent,
@@ -4691,12 +4806,12 @@ var BenchmarkTool;
   }))), Match3.when({ op: "task.update" }, (fields) => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
     const taskOption = yield* store.getTask(fields.id);
-    const current = Option19.match(taskOption, {
+    const current = Option20.match(taskOption, {
       onNone: () => null,
       onSome: (value) => value
     });
     if (current === null) {
-      return yield* Effect31.fail(fail3(`unknown task ${fields.id}`));
+      return yield* Effect31.fail(fail(`unknown task ${fields.id}`));
     }
     const spec = new TaskSpec({
       ...current.spec,
@@ -4715,7 +4830,7 @@ var BenchmarkTool;
   }))), Match3.when({ op: "task.get" }, (fields) => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
     const taskOption = yield* store.getTask(fields.id);
-    return Option19.match(taskOption, {
+    return Option20.match(taskOption, {
       onNone: () => err(`unknown task ${fields.id}`),
       onSome: (task) => ok(viewOf(task))
     });
@@ -4724,7 +4839,7 @@ var BenchmarkTool;
     const page = yield* store.listTasks(fields.cursor);
     return ok({
       items: page.items.map(viewOf),
-      ...Option19.isSome(page.nextCursor) ? { nextCursor: page.nextCursor.value } : {}
+      ...Option20.isSome(page.nextCursor) ? { nextCursor: page.nextCursor.value } : {}
     });
   }))), Match3.when({ op: "profile.add" }, (fields) => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
@@ -4742,7 +4857,7 @@ var BenchmarkTool;
   }))), Match3.when({ op: "benchmark.start" }, (fields) => startBenchmark(deps, fields)), Match3.when({ op: "benchmark.status" }, (fields) => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
     const jobOption = yield* store.getJob(fields.jobId);
-    if (Option19.isNone(jobOption)) {
+    if (Option20.isNone(jobOption)) {
       return err(`unknown job ${fields.jobId}`);
     }
     const job = jobOption.value;
@@ -4768,7 +4883,7 @@ var BenchmarkTool;
   }))), Match3.when({ op: "benchmark.leading" }, (fields) => deps.withStore(Effect31.gen(function* () {
     const store = yield* TaskStore.Tag;
     const leadingOption = yield* store.getLeading(fields.jobId);
-    return Option19.match(leadingOption, {
+    return Option20.match(leadingOption, {
       onNone: () => err(`no leading solution recorded for ${fields.jobId}`),
       onSome: (leading) => ok({
         jobId: leading.jobId,
@@ -4812,8 +4927,8 @@ var BenchmarkTool;
     });
   }))), Match3.exhaustive);
   BenchmarkTool.handle = (deps, rawInput) => Effect31.gen(function* () {
-    const decoded = Option19.liftThrowable(decodeInput)(rawInput);
-    if (Option19.isNone(decoded)) {
+    const decoded = Option20.liftThrowable(decodeInput)(rawInput);
+    if (Option20.isNone(decoded)) {
       return err("invalid benchmark op input (schema mismatch)");
     }
     return yield* Effect31.matchEffect(handleOp(deps, decoded.value), {
@@ -4827,6 +4942,14 @@ var BenchmarkTool;
 import { Model as Model2 } from "@opencode/schema/model";
 import { Provider } from "@opencode/schema/provider";
 var platform = Layer16.mergeAll(NodeFileSystem.layer, NodePath.layer);
+var Enforcement = Data.taggedEnum();
+
+class ModeRequest extends Schema34.Class("HarnessModeRequest")({
+  directory: Schema34.NonEmptyString,
+  enabled: Schema34.optionalKey(Schema34.Boolean)
+}) {
+}
+var SKILL_CREDIT_TOOLS = ["read", "skill"];
 var DESTRUCTIVE_SHELL_RE = /\b(?::\(\)\s*\{\s*:\|:&\s*\};:|mkfs(?:\.\w+)?\b|dd\s+if=|git\s+reset\s+--hard\b|git\s+clean\s+-[a-zA-Z]*[fd]|chmod\s+-R\s+777\b|(?:rm|mv)\s+-[a-zA-Z]+\s+\.\.?(?:\/|$)|\brm\s+(?:-{1,2}[a-zA-Z-]+\s+)+\/(?:\s|$))/i;
 var MUTATING_TOOLS = [
   "write",
@@ -4916,7 +5039,7 @@ var src_default = Plugin.define({
       return withinRoot(rootReal, targetReal);
     });
     const changeSetProviderFor = (location) => ({
-      fromPaths: (input) => boundedFromReader(input, (absolutePath) => Effect34.flatMap(containedTarget(location.directory, absolutePath), (real) => real === undefined ? Effect34.succeed(Option22.none()) : Effect34.map(readText(real), Option22.fromUndefinedOr)))
+      fromPaths: (input) => boundedFromReader(input, (absolutePath) => Effect34.flatMap(containedTarget(location.directory, absolutePath), (real) => real === undefined ? Effect34.succeed(Option23.none()) : Effect34.map(readText(real), Option23.fromUndefinedOr)))
     });
     const sessions = Sessions.make(ctx.session, brand());
     const origins = Origins.make();
@@ -4926,17 +5049,31 @@ var src_default = Plugin.define({
     const pending = PendingReads.make();
     const changes = ChangeLedger.make();
     const traceSink = LiveTraceSink.make();
+    const modeChanged = yield* Ref7.make(() => Effect34.void);
+    const modeStatusOf = (directory) => Effect34.map(mode.resolve(directory), (resolution) => ({
+      directory,
+      enabled: resolution.enabled,
+      ...Option23.isSome(resolution.source) ? { source: resolution.source.value } : {}
+    }));
+    const setMode = (directory, desired) => Effect34.gen(function* () {
+      const current = yield* mode.enabled(directory);
+      yield* mode.set({ directory, enabled: desired ?? !current });
+      const status = yield* modeStatusOf(directory);
+      const announce = yield* Ref7.get(modeChanged);
+      yield* announce(status).pipe(Effect34.catchCause(() => Effect34.void));
+      return status;
+    });
     const projectionLayer = Projection.layer.pipe(Layer16.provide(platform));
     const projectionOf = (use) => Projection.Service.use(use).pipe(Effect34.provide(projectionLayer));
     const degradedIntentValue = (intent) => new Input.Value({
-      filePath: Option22.some(intent.filePath ?? ""),
-      content: Option22.none(),
-      changedSpans: Option22.none(),
-      command: Option22.none(),
-      pattern: Option22.none(),
-      query: Option22.none(),
-      url: Option22.none(),
-      prompt: Option22.none(),
+      filePath: Option23.some(intent.filePath ?? ""),
+      content: Option23.none(),
+      changedSpans: Option23.none(),
+      command: Option23.none(),
+      pattern: Option23.none(),
+      query: Option23.none(),
+      url: Option23.none(),
+      prompt: Option23.none(),
       projectionError: "projection-unavailable"
     });
     const patternList = yield* loadPatternsSafe(assetsRoot);
@@ -4982,7 +5119,7 @@ var src_default = Plugin.define({
     }), { concurrency: 1 });
     const registry = Registry.make(loadedModules.flat());
     const journalLayer = Journal.layer(".effect-harness/journal").pipe(Layer16.provide(platform));
-    const appendCriticEvent = (stream2, kind, payload) => Journal.Service.use((j) => j.append({ stream: stream2, kind, payload, actor: "critic" })).pipe(Effect34.provide(journalLayer), Effect34.catchCause((cause) => Effect34.sync(() => {
+    const appendCriticEvent = (stream, kind, payload) => Journal.Service.use((j) => j.append({ stream, kind, payload, actor: "critic" })).pipe(Effect34.provide(journalLayer), Effect34.catchCause((cause) => Effect34.sync(() => {
       console.error("[opencode-effect-harness] critic journal append failed:", String(cause));
     })));
     const skillEntries = yield* Effect34.orElseSucceed(skillEntriesFromAssets({ assetsRoot }).pipe(Effect34.provide(platform)), () => []);
@@ -5146,33 +5283,33 @@ report: ${reportPath}`;
               reason: `${stageFailed}-failed`,
               childSessionID: childId
             });
-            const body2 = `critic: ${stageFailed} stage failed \u2014 recorded as UNAVAILABLE, never counted as passed.`;
+            const body = `critic: ${stageFailed} stage failed \u2014 recorded as UNAVAILABLE, never counted as passed.`;
             return {
-              output: body2,
+              output: body,
               metadata: {
                 status: "unavailable",
                 reason: `${stageFailed}-failed`,
                 workerSessionID: childId
               },
-              content: body2
+              content: body
             };
           }
           const transcript = traceSink.lastAssistantText(childId);
-          const stream2 = `critic-${projectKeyOf(childId)}`;
+          const stream = `critic-${projectKeyOf(childId)}`;
           if (transcript === undefined) {
-            yield* appendCriticEvent(stream2, "review.failed", {
+            yield* appendCriticEvent(stream, "review.failed", {
               reason: "traceUnavailable",
               childSessionID: childId
             });
-            const body2 = "critic: child finished but its transcript is not observable in the restricted plugin context. Recorded as UNAVAILABLE \u2014 never counted as passed.";
+            const body = "critic: child finished but its transcript is not observable in the restricted plugin context. Recorded as UNAVAILABLE \u2014 never counted as passed.";
             return {
-              output: body2,
+              output: body,
               metadata: { status: "unavailable", reason: "traceUnavailable", workerSessionID: childId },
-              content: body2
+              content: body
             };
           }
           const decoded = yield* Effect34.option(decodeWorkerOutput(transcript));
-          if (Option22.isSome(decoded)) {
+          if (Option23.isSome(decoded)) {
             const worker = decoded.value;
             const findings = filterUnverifiedFindings(worker.findings, worker.checkedReferences, { checkReferences: config.critic.checkReferences });
             const droppedUnverified = worker.findings.length - findings.length;
@@ -5199,7 +5336,7 @@ report: ${reportPath}`;
             });
             const criticReportPath = yield* persistCriticReport(builderLocation.directory, criticReport, childId).pipe(Effect34.mapError((e) => new Tool.Error({ message: `critic report persistence failed: ${e.reason}` })));
             const independenceProvable = !config.critic.requireIndependentModel;
-            yield* appendCriticEvent(stream2, "review.completed", {
+            yield* appendCriticEvent(stream, "review.completed", {
               childSessionID: childId,
               verdict: worker.verdict,
               findings,
@@ -5217,7 +5354,7 @@ report: ${reportPath}`;
               ...independenceProvable ? [] : ["note: requireIndependentModel is on, but builder/critic models cannot be compared in-plugin \u2014 independence UNPROVEN"]
             ].join(`
 `);
-            const body2 = header + (sections.length > 0 ? `
+            const body = header + (sections.length > 0 ? `
 
 ${sections.join(`
 
@@ -5226,7 +5363,7 @@ ${sections.join(`
 references opened: ${String(worker.checkedReferences.length)}` : "") + `
 report: ${criticReportPath}`;
             return {
-              output: body2,
+              output: body,
               metadata: {
                 status: "completed",
                 decoded: true,
@@ -5234,10 +5371,10 @@ report: ${criticReportPath}`;
                 findings: findings.length,
                 workerSessionID: childId
               },
-              content: body2
+              content: body
             };
           }
-          yield* appendCriticEvent(stream2, "review.completed", {
+          yield* appendCriticEvent(stream, "review.completed", {
             childSessionID: childId,
             decoded: false,
             preview: transcript.slice(0, 2000)
@@ -5274,7 +5411,7 @@ report: ${criticReportPath}`;
       });
       tools.add({
         name: "harness_toggle",
-        description: "Call only on explicit user request to enable/disable harness enforcement. Toggle harness mode (per-project, persisted; telemetry keeps running). Never call autonomously.",
+        description: "Call only on explicit user request to enable/disable harness enforcement. Toggle harness mode for the session directory and its subdirectories (persisted; the nearest directory with a setting wins; telemetry keeps running). Never call autonomously.",
         input: {
           type: "object",
           properties: { enabled: { type: "boolean" } },
@@ -5288,11 +5425,9 @@ report: ${criticReportPath}`;
           if (location === undefined) {
             return yield* Effect34.fail(new Tool.Error({ message: "cannot resolve session location" }));
           }
-          const parsed = typeof rawInput === "object" && rawInput !== null ? rawInput : {};
-          const current = yield* mode.enabled(location.projectKey);
-          const desired = parsed.enabled ?? !current;
-          const saved = yield* mode.set({ projectKey: location.projectKey, enabled: desired }).pipe(Effect34.mapError((e) => new Tool.Error({ message: `mode persistence failed: ${e.reason}` })));
-          const body = `harness mode ${saved ? "enabled" : "disabled"}`;
+          const requested = property2(rawInput, "enabled");
+          const saved = yield* setMode(location.directory, typeof requested === "boolean" ? requested : undefined).pipe(Effect34.mapError((e) => new Tool.Error({ message: `mode persistence failed: ${e.reason}` })));
+          const body = `harness mode ${saved.enabled ? "enabled" : "disabled"} for ${saved.directory} (covers subdirectories)`;
           return {
             output: body,
             content: body
@@ -5362,7 +5497,7 @@ report: ${criticReportPath}`;
           const sessionGenerate = ctx.session.generate;
           const sessionInterrupt = ctx.session.interrupt;
           const execDeps = {
-            modelInfo: (provider, model) => Effect34.map(Effect34.orElseSucceed(catalogModelList({}), () => ({ data: [] })), (page) => Option22.fromNullishOr(page.data.find((entry) => entry.providerID === provider && entry.id === model))),
+            modelInfo: (provider, model) => Effect34.map(Effect34.orElseSucceed(catalogModelList({}), () => ({ data: [] })), (page) => Option23.fromNullishOr(page.data.find((entry) => entry.providerID === provider && entry.id === model))),
             createSession: (input) => sessionCreate(input),
             generate: (input) => sessionGenerate(input),
             interrupt: (sessionID) => Effect34.orElseSucceed(sessionInterrupt({ sessionID }), () => {
@@ -5394,9 +5529,9 @@ report: ${criticReportPath}`;
             workspaceDirFor: (label) => Effect34.gen(function* () {
               const path = yield* Path10.Path;
               const fs = yield* FileSystem12.FileSystem;
-              const exec2 = ExecNode.make();
+              const exec = ExecNode.make();
               const dir = path.join(location.directory, ".effect-harness", "workspaces", `job-${fnv1aHex(label)}`);
-              const isWorktree = yield* exec2.run(new CommandSpec({
+              const isWorktree = yield* exec.run(new CommandSpec({
                 executable: "git",
                 args: ["worktree", "add", "--detach", dir, "HEAD"],
                 cwd: location.directory,
@@ -5413,8 +5548,8 @@ report: ${criticReportPath}`;
             }).pipe(Effect34.provide(platform), Effect34.mapError((cause) => new TaskError({ operation: "workspace", reason: String(cause) }))),
             cleanupWorkspace: (dir) => Effect34.gen(function* () {
               const fs = yield* FileSystem12.FileSystem;
-              const exec2 = ExecNode.make();
-              yield* exec2.run(new CommandSpec({
+              const exec = ExecNode.make();
+              yield* exec.run(new CommandSpec({
                 executable: "git",
                 args: ["worktree", "remove", "--force", dir],
                 cwd: location.directory,
@@ -5447,6 +5582,19 @@ report: ${criticReportPath}`;
         })
       });
     });
+    const decodeModeRequest = Schema34.decodeUnknownEffect(ModeRequest);
+    yield* Effect34.suspend(() => ctx.rpc.register(HarnessModeRpc, {
+      status: (input, call) => decodeModeRequest(input).pipe(Effect34.mapError(() => call.error("invalid_request", "expected { directory: string }", {
+        reason: "invalid input"
+      })), Effect34.flatMap((request) => modeStatusOf(request.directory))),
+      toggle: (input, call) => decodeModeRequest(input).pipe(Effect34.mapError(() => call.error("invalid_request", "expected { directory: string, enabled?: boolean }", {
+        reason: "invalid input"
+      })), Effect34.flatMap((request) => setMode(request.directory, request.enabled).pipe(Effect34.mapError((e) => call.error("persistence_failed", `mode persistence failed: ${e.reason}`, {
+        reason: e.reason
+      })))))
+    })).pipe(Effect34.flatMap((registration) => Ref7.set(modeChanged, (status) => registration.events.emit("changed", { ...status }).pipe(Effect34.ignore))), Effect34.catchCause((cause) => Effect34.sync(() => {
+      console.error("[opencode-effect-harness] mode RPC unavailable:", String(cause));
+    })));
     const denyInternalMutation = (toolName, sessionId) => Effect34.gen(function* () {
       const origin = yield* origins.originOf(sessionId);
       if (origin === undefined || config.harness.allowEdits)
@@ -5460,7 +5608,7 @@ report: ${criticReportPath}`;
         return false;
       if (location === undefined)
         return true;
-      return yield* mode.enabled(location.projectKey);
+      return yield* mode.enabled(location.directory);
     });
     const pendingCountFor = (location, sessionId) => Effect34.flatMap(pending.names({ projectKey: location.projectKey, sessionID: sessionId }), (names) => ledger.countDistinct({
       projectKey: location.projectKey,
@@ -5477,23 +5625,36 @@ Read relevant effect-* skill files (or use effect skill search), then retry.`),
       loaded: (sessionId) => pendingCountFor(location, sessionId ?? ""),
       project: (cwd, intent) => projectionOf((p) => p.prospective(cwd, intent)).pipe(Effect34.catchCause(() => Effect34.succeed(degradedIntentValue(intent))))
     });
-    const evaluateGate = (input) => Effect34.gen(function* () {
-      if (AgentPolicy.isDisabled(yield* Ref7.get(disabledAgents), input.agent)) {
-        return [];
+    const isStrict = (agent) => config.harness.strictAgents.includes(agent);
+    const configuredFor = (agent) => Effect34.map(Ref7.get(disabledAgents), (disabled) => config.harness.enabled && !AgentPolicy.isDisabled(disabled, agent));
+    const locate = (sessionId) => sessions.resolve(sessionId).pipe(Effect34.catchCause(() => Effect34.succeed(undefined)));
+    const enforcementFor = (agent, sessionId) => Effect34.gen(function* () {
+      if (!(yield* configuredFor(agent)))
+        return Enforcement.Off();
+      const location = yield* locate(sessionId);
+      if (location === undefined)
+        return Enforcement.Unknown();
+      const projectEnabled = yield* mode.enabled(location.directory).pipe(Effect34.map(Option23.some), Effect34.catchCause(() => Effect34.succeed(Option23.none())));
+      if (Option23.isNone(projectEnabled))
+        return Enforcement.Unknown();
+      return projectEnabled.value ? Enforcement.On({ location }) : Enforcement.Off();
+    });
+    const skillOfCall = (tool, input) => {
+      if (tool === "skill") {
+        const id = property2(input, "id") ?? property2(input, "name");
+        return Effect34.succeed(typeof id === "string" ? id : undefined);
       }
-      const enabled = yield* effectiveEnabled(input.location);
-      if (!enabled)
-        return [];
-      const strict = config.harness.strictAgents.includes(input.agent);
-      if (!strict)
-        return [];
-      return yield* makeGateRule(input.location).evaluate({
-        activeBranch: { entries: [] },
-        cwd: input.location.directory,
-        agent: input.agent,
-        sessionId: input.sessionId,
-        writeIntent: input.writeIntent
-      });
+      const path = property2(input, "path") ?? property2(input, "filePath");
+      return typeof path === "string" ? matchSkill(path, assetsRoot).pipe(Effect34.orElseSucceed(() => {
+        return;
+      })) : Effect34.succeed(undefined);
+    };
+    const evaluateGate = (input) => !isStrict(input.agent) ? Effect34.succeed([]) : makeGateRule(input.location).evaluate({
+      activeBranch: { entries: [] },
+      cwd: input.location.directory,
+      agent: input.agent,
+      sessionId: input.sessionId,
+      writeIntent: input.writeIntent
     }).pipe(Effect34.catchCause(() => config.harness.failClosedForGate ? Effect34.succeed([
       new Decision.BlockToolCall({
         reason: "harness gate: evaluation failed (fail-closed). Retry; if persistent, disable harness mode for this project."
@@ -5507,61 +5668,57 @@ Read relevant effect-* skill files (or use effect skill search), then retry.`),
     const snapshotKey = (sessionID, callID) => `${sessionID}:${callID}`;
     yield* ctx.tool.hook("execute.before", (event) => Effect34.gen(function* () {
       const sessionId = String(event.sessionID);
+      const agent = String(event.agent);
       yield* denyInternalMutation(event.tool, sessionId);
+      if (!(yield* configuredFor(agent)))
+        return;
       if (event.tool === "bash" || event.tool === "shell") {
         const commandText = String(property2(event.input, "command") ?? property2(event.input, "script") ?? "");
         const hit = DESTRUCTIVE_SHELL_RE.exec(commandText);
-        if (hit !== null) {
-          const loc = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
-            return;
-          }));
-          const enabled = yield* effectiveEnabled(loc);
-          if (enabled && config.harness.strictAgents.includes(String(event.agent))) {
-            return yield* Effect34.fail(new Tool.Error({
-              message: `harness: destructive shell command blocked for strict agent: ${hit[0].trim()}`
-            }));
-          }
-        }
-        return;
+        if (hit === null || !isStrict(agent))
+          return;
+        const enforcement = yield* enforcementFor(agent, sessionId);
+        if (Enforcement.$is("Off")(enforcement))
+          return;
+        return yield* Effect34.fail(new Tool.Error({
+          message: `harness: destructive shell command blocked for strict agent: ${hit[0].trim()}`
+        }));
       }
-      if (event.tool === "read") {
-        const path = property2(event.input, "path");
-        if (typeof path === "string") {
-          const location2 = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
+      if (SKILL_CREDIT_TOOLS.includes(event.tool)) {
+        yield* Effect34.gen(function* () {
+          const location = yield* locate(sessionId);
+          if (location === undefined)
             return;
-          }));
-          const matched = location2 === undefined ? undefined : yield* matchSkill(path, assetsRoot).pipe(Effect34.orElseSucceed(() => {
+          const skill = yield* skillOfCall(event.tool, event.input);
+          if (skill === undefined)
             return;
-          }));
-          if (location2 !== undefined && matched !== undefined) {
-            yield* pending.remember({
-              projectKey: location2.projectKey,
-              sessionID: sessionId,
-              callId: String(event.id),
-              skill: matched
-            });
-          }
-        }
+          yield* pending.remember({
+            projectKey: location.projectKey,
+            sessionID: sessionId,
+            callId: String(event.id),
+            skill
+          });
+        }).pipe(Effect34.catchCause(() => Effect34.void));
         return;
       }
       if (!MUTATING_TOOLS.includes(event.tool))
         return;
-      const location = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
+      const enforcement = yield* enforcementFor(agent, sessionId);
+      if (Enforcement.$is("Off")(enforcement))
         return;
-      }));
-      if (location === undefined) {
-        if (config.harness.failClosedForGate) {
+      if (Enforcement.$is("Unknown")(enforcement)) {
+        if (isStrict(agent) && config.harness.failClosedForGate) {
           return yield* Effect34.fail(new Tool.Error({
-            message: "harness gate: cannot resolve session location (fail-closed)"
+            message: "harness gate: cannot resolve session location or project mode (fail-closed). To turn the harness off without a location, set the plugin option harness.enabled to false."
           }));
         }
         return;
       }
+      const location = enforcement.location;
       const patchTool = event.tool === "apply_patch" || event.tool === "patch";
       const patchText = String(property2(event.input, "patchText") ?? property2(event.input, "patch") ?? "");
       const affected = extractAffectedPaths(event.tool, event.input);
-      const enabledForPatch = yield* effectiveEnabled(location);
-      if (patchTool && (affected.length === 0 || patchText.length === 0) && config.harness.strictAgents.includes(String(event.agent)) && enabledForPatch) {
+      if (patchTool && (affected.length === 0 || patchText.length === 0) && isStrict(agent)) {
         return yield* Effect34.fail(new Tool.Error({
           message: "harness: unparseable patch blocked for strict agent"
         }));
@@ -5574,7 +5731,7 @@ Read relevant effect-* skill files (or use effect skill search), then retry.`),
       })) : regularIntent === undefined ? [] : [regularIntent];
       yield* Effect34.forEach(intents, (intent) => Effect34.gen(function* () {
         const decisions = yield* evaluateGate({
-          agent: String(event.agent),
+          agent,
           sessionId,
           location,
           writeIntent: intent
@@ -5634,23 +5791,20 @@ ${text}`;
       const sessionId = String(event.sessionID);
       const snapshot = pendingSnapshots.get(snapshotKey(sessionId, callId));
       pendingSnapshots.delete(snapshotKey(sessionId, callId));
-      if (AgentPolicy.isDisabled(yield* Ref7.get(disabledAgents), event.agent)) {
+      if (!(yield* configuredFor(String(event.agent))))
         return;
-      }
-      if (event.tool === "read") {
-        const location2 = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
-          return;
-        }));
-        if (location2 === undefined)
+      if (SKILL_CREDIT_TOOLS.includes(event.tool)) {
+        const location = yield* locate(sessionId);
+        if (location === undefined)
           return;
         const taken = yield* pending.take({
-          projectKey: location2.projectKey,
+          projectKey: location.projectKey,
           sessionID: sessionId,
           callId
         });
         if (taken !== undefined && event.status === "completed") {
           yield* ledger.mark({
-            projectKey: location2.projectKey,
+            projectKey: location.projectKey,
             sessionID: sessionId,
             skill: taken
           });
@@ -5661,9 +5815,7 @@ ${text}`;
         return;
       if (event.status !== "completed")
         return;
-      const location = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
-        return;
-      }));
+      const location = yield* locate(sessionId);
       if (location === undefined)
         return;
       const enabledNow = yield* effectiveEnabled(location);
@@ -5688,14 +5840,14 @@ ${text}`;
           if (spans.length === 0)
             return;
           const projection = new Input.Value({
-            filePath: Option22.some(file.filePath),
-            content: Option22.some(afterContent),
-            changedSpans: Option22.some(spans.map((s) => new Edit.Span({ start: s.start, end: s.end }))),
-            command: Option22.none(),
-            pattern: Option22.none(),
-            query: Option22.none(),
-            url: Option22.none(),
-            prompt: Option22.none()
+            filePath: Option23.some(file.filePath),
+            content: Option23.some(afterContent),
+            changedSpans: Option23.some(spans.map((s) => new Edit.Span({ start: s.start, end: s.end }))),
+            command: Option23.none(),
+            pattern: Option23.none(),
+            query: Option23.none(),
+            url: Option23.none(),
+            prompt: Option23.none()
           });
           const rule = Feedback.rule({
             patterns: Effect34.succeed(patternList),
@@ -5737,9 +5889,9 @@ ${text}`;
       if (blueprintPrompt !== undefined) {
         sessionContext.system.push({ type: "text", text: blueprintPrompt });
       }
-      const location = yield* sessions.resolve(sessionId).pipe(Effect34.orElseSucceed(() => {
+      if (!config.harness.enabled)
         return;
-      }));
+      const location = yield* locate(sessionId);
       const enabledNow = yield* effectiveEnabled(location);
       if (!enabledNow)
         return;
@@ -5861,7 +6013,7 @@ var platformLayer = Layer16.mergeAll(NodeFileSystem.layer, NodePath.layer);
 var readText = (absPath) => Effect34.gen(function* () {
   const fs = yield* FileSystem12.FileSystem;
   const option = yield* fs.readFileString(absPath).pipe(Effect34.option);
-  return Option22.isSome(option) ? option.value : undefined;
+  return Option23.isSome(option) ? option.value : undefined;
 }).pipe(Effect34.provide(platformLayer));
 var loadPatternsSafe = (assetsRoot) => Effect34.flatMap(Effect34.promise(() => Promise.resolve().then(() => (init_Catalog(), exports_Catalog))), (catalog) => catalog.loadPatterns(`${assetsRoot}/patterns`).pipe(Effect34.catchTag("CatalogError", (error) => {
   console.error(`[opencode-effect-harness] pattern catalog unavailable at ${assetsRoot}: ${error.reason}`);
