@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1
+
+### Patch Changes
+
+- 0af7697: Pin `effect`, `@effect/platform-node`, `@effect/platform-node-shared`, and `@effect/sql-sqlite-node` to `4.0.1` to match the `opencode@2.0.32` host runtime (`@opencode/*@2.0.32` depend on `effect@4.0.1`). Published `0.3.0` used `4.0.5`, whose `@effect/platform-node-shared` imports `make` from `effect/Path` — an export the host's `4.0.1` runtime does not provide — so the server plugin died at load with `Export named 'make' not found in module 'effect/Path'` (`err_81952049`). Stable `effect/http`, `effect/observability`, `effect/reactivity`, `effect/sql` imports are unchanged.
+- 0a33241: Gate false positives, a disable that really disables, skill-tool crediting, and a working TUI toggle.
+
+  - **No more gating of prose.** The skill gate now checks only JS/TS source files (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`). Markdown, text, JSON, YAML and every other file type are never gated, not even under `failClosedForGate`. Inside source files it looks for code, not the word "Effect": with comments stripped, a module reference to `effect`, `effect/…` or `@effect/…` (`import`/`export … from`, side-effect `import`, `require()`, dynamic `import()`), or `Effect.<member>` / `Effect<…>` outside string literals. A markdown table with an "Effect" column, or a `// uses Effect later` comment, no longer blocks a write.
+  - **Disabled means disabled.** When the harness is off for a call — plugin option `harness.enabled: false`, the agent's `request.body["opencode-effect-harness"] = false` opt-out, or the per-directory mode — no hook blocks anything. That covers the gate, the destructive-shell and unparseable-patch blocks, the project-root containment check and every fail-closed path. The plugin option and the opt-out are decided before any session lookup. If only the per-directory mode could say "off" but the session location (or the stored mode) cannot be read, the existing fail-closed behaviour is kept, now for strict agents only, and its message names `harness.enabled: false` as the way out. While enabled, these checks behave as before.
+  - **Skill-tool loads count.** OpenCode's `skill` tool does not emit `session.skill.activated`, so skills loaded with it were never credited and the gate reported `0/4`. Completed `skill` tool calls for `effect-*` skills are now credited, like reads of the bundled `SKILL.md` files.
+  - **The per-directory mode covers subdirectories.** A setting is stored for one directory (same storage key as before, so existing settings keep working without migration), and a lookup walks from the session directory up to the root: the nearest stored setting wins, and with none stored the harness is enabled. A toggle in a parent covers the whole subtree; a toggle in a subdirectory overrides the parent there.
+  - **The TUI "Toggle Harness" command works.** It toggles the same server-side mode as `harness_toggle`, through a plugin RPC (`opencode.effect-harness.mode`: `status`, `toggle`, `changed` event), and reports the new state. The footer shows the real state for the current directory (`● harness active` / `○ harness disabled`) and updates after any toggle, instead of always saying "harness active".
+
 ## 0.3.0
 
 ### Minor Changes
